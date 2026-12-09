@@ -4114,8 +4114,11 @@ get_descendant_edges <- function(tree, current = T) {
     n <- nrow(edge_matrix)
     res <- list()
     for (i in 1:n) {
-        anc_node <- edge_matrix[i, 1]
-        dec_nodes <- unlist(Descendants(node = anc_node, x = tree, type = "all"))
+        child_node <- edge_matrix[i, 2]
+        dec_nodes <- c(
+            child_node,
+            unlist(Descendants(node = child_node, x = tree, type = "all"))
+        )
         dec_edges <- which(edge_matrix[, 1] %in% dec_nodes)
         U_dec_edges <- unique(dec_edges)
         if (current == T) {
