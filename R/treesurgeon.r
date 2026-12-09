@@ -4109,24 +4109,33 @@ add_zero_edges <- function(tree, node = 1:Nnode(tree)) {
 #'
 #' @export
 
-get_descendant_edges <- function(tree, current = T) {
+get_descendant_edges <- function(tree, current = TRUE) {
     edge_matrix <- tree$edge
     n <- nrow(edge_matrix)
-    res <- list()
-    for (i in 1:n) {
+    res <- vector("list", n)
+
+    for (i in seq_len(n)) {
         child_node <- edge_matrix[i, 2]
+
         dec_nodes <- c(
             child_node,
-            unlist(Descendants(node = child_node, x = tree, type = "all"))
+            unlist(Descendants(
+                node = child_node,
+                x = tree,
+                type = "all"
+            ))
         )
+
         dec_edges <- which(edge_matrix[, 1] %in% dec_nodes)
-        U_dec_edges <- unique(dec_edges)
-        if (current == T) {
-            U_dec_edges <- c(U_dec_edges, i)
+
+        if (current) {
+            dec_edges <- unique(c(dec_edges, i))
         }
-        res[[i]] <- U_dec_edges
+
+        res[[i]] <- dec_edges
     }
-    names(res) <- 1:n
+
+    names(res) <- seq_len(n)
     return(res)
 }
 
