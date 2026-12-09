@@ -4398,17 +4398,33 @@ sp_sorting <- function(tree, x, anc = NULL, slices) {
         newrow <- data.frame(delta_x = delta_x, delta_xa = delta_xa, delta_xe = delta_xe, delta_xc = delta_xc, prop_xa = prop_xa, prop_xe = prop_xe, prop_xc = prop_xc)
         res <- rbind(res, newrow)
     }
-    xa <- tslice[[1]]
-    xc <- 0
-    xe <- 0
-    for (i in 2:nrow(res)) {
-        xa <- c(xa, xa[i - 1] + res$delta_xa[[i]])
-        xc <- c(xc, xc[i - 1] + res$delta_xc[[i]])
-        xe <- c(xe, xe[i - 1] + res$delta_xe[[i]])
-    }
-    pd <- data.frame(x = 0, xa = xa, xc = xc, xe = xe, xac = xa + xc)
-    res <- cbind(res, pd)
+
+    # Calculate cumulative contributions, including the first interval
+    root_x <- as.numeric(tslice[[1]])
+
+    cum_xa <- c(
+        root_x,
+        root_x + cumsum(res$delta_xa)
+    )
+
+    cum_xc <- c(
+        0,
+        cumsum(res$delta_xc)
+    )
+
+    cum_xe <- c(
+        0,
+        cumsum(res$delta_xe)
+    )
+
+    # Add an initial row representing the root
     res <- rbind(NA, res)
+
+    # Assign cumulative values
+    res$xa <- cum_xa
+    res$xc <- cum_xc
+    res$xe <- cum_xe
+    res$xac <- cum_xa + cum_xc
     rownames(res) <- NULL
     res$x <- unlist(lapply(tslice, mean))
     x_sd <- unlist(lapply(tslice, sd))
