@@ -4345,7 +4345,7 @@ sp_sorting <- function(tree, x, anc = NULL, slices) {
         if (i == 2) {
             n <- 1
             edge_list <- vector("list", n)
-            edge_list[[i]] <- x_t1
+            edge_list[[1]] <- x_t1
             names(edge_list) <- 0
         } else {
             edge_id <- as.numeric(names(x_t0))
