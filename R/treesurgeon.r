@@ -6135,3 +6135,70 @@ align_extant_tips <- function(tree, tol = 1e-7) {
 
     tree
 }
+
+
+#' Calculate covariance contributions of trait change components
+#'
+#' Calculates the relative covariance contribution of anagenesis,
+#' extinction and cladogenesis to the variance in observed changes
+#' in the mean trait value.
+#'
+#' @param res An object returned by \code{sp_sorting()}.
+#'
+#' @return A data frame containing the components and their covariance
+#' contributions.
+#'
+#' @details
+#' For each component, the covariance contribution is calculated as
+#' the covariance between that component and the observed change in
+#' mean trait value, divided by the variance in the observed change:
+#'
+#' \deqn{C_i = \frac{\mathrm{Cov}(\Delta x_i, \Delta x)}
+#' {\mathrm{Var}(\Delta x)}}
+#'
+#' Contributions sum to one when the observed change is the sum of
+#' the component changes. Individual contributions may be negative
+#' or greater than one when components covary.
+#'
+#' @export
+cov_sorting <- function(res) {
+    if (!is.list(res) || is.null(res$timeslice)) {
+        stop("res must be an object returned by sp_sorting()")
+    }
+
+    d <- res$timeslice
+
+    required <- c(
+        "delta_xa", "delta_xe", "delta_xc", "delta_x"
+    )
+
+    if (!all(required %in% names(d))) {
+        stop("res$timeslice is missing required columns")
+    }
+
+    delta <- d[, c("delta_xa", "delta_xe", "delta_xc")]
+    delta_x <- d$delta_x
+
+    # Remove rows containing missing values
+    ok <- complete.cases(delta, delta_x)
+    delta <- delta[ok, , drop = FALSE]
+    delta_x <- delta_x[ok]
+
+    if (length(delta_x) < 2) {
+        stop("At least two complete intervals are required")
+    }
+
+    if (var(delta_x) == 0) {
+        stop("Observed trait changes have zero variance")
+    }
+
+    # Calculate covariance contributions
+    cov_contrib <- sapply(delta, function(v) {
+        cov(v, delta_x) / var(delta_x)
+    })
+
+    data.frame(
+        component = names(cov_contrib),
+        contribution = as.numeric(cov_contrib)
+    )
+}
