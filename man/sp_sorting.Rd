@@ -7,125 +7,224 @@
 sp_sorting(tree, x, anc = NULL, slices)
 }
 \arguments{
-\item{tree}{an object of class 'phylo'.}
+\item{tree}{An object of class \code{phylo}, with branch lengths
+representing time.}
 
-\item{x}{vector of tip values for species; names(x) should be the species names.}
+\item{x}{A numeric vector of trait values for the terminal taxa.
+Names should correspond to the tip labels in \code{tree}. If
+unnamed, values are assumed to be in the same order as
+\code{tree$tip.label}.}
 
-\item{anc}{vector of internal node values. If not specified, these will be estimated using BM.}
+\item{anc}{Optional numeric vector of ancestral trait values for the
+internal nodes of the tree. Values must be supplied in the order
+of the internal node numbers. If \code{NULL}, ancestral states are
+estimated under a Brownian motion model using \code{fastAnc}.}
 
-\item{slices}{integer specifying the number of timeslices to use.}
+\item{slices}{Integer specifying the number of time intervals into
+which the tree is divided. Increasing this value increases temporal
+resolution and can improve the detection of short-lived lineages
+and evolutionary events.}
 }
 \value{
-Returns a data.frame "timeslice" containing the following columns:
-\itemize{
-\item time: time since root node.
-\item delta_x: mean change in trait x since previous timeslice.
-\item delta_xa: anagenic component of delta_x.
-\item delta_xe: extinction component of delta_x.
-\item delta_xc: cladogenic component of delta_x.
-\item prop_xa: Proportion of total change in trait x since previous timeslice due to anagenesis.
-\item prop_xe: Proportion of total change in trait x since previous timeslice due to extinction.
-\item prop_xc: Proportion of total change in trait x since previous timeslice due to cladogenesis.
-\item x: Mean value of trait x.
-\item xa: Mean value of trait x * prop_xa.
-\item xe: Mean value of trait x * prop_xe.
-\item xc: Mean value of trait x * prop_xc.
-\item xac: Mean value of trait x * (prop_xc + prop_xa).
-\item x_sd: Standard deviation of trait x.
+A list containing two elements:
+\describe{
+  \item{\code{timeslice}}{A data frame containing the decomposition
+  for each time interval. Its columns are:
+    \describe{
+      \item{\code{time}}{Time since the root of the tree.}
+      \item{\code{delta_x}}{Observed change in the mean trait value
+      between successive time slices.}
+      \item{\code{delta_xa}}{Contribution of anagenesis to the
+      change in the mean trait value.}
+      \item{\code{delta_xe}}{Contribution of extinction to the
+      change in the mean trait value.}
+      \item{\code{delta_xc}}{Contribution of speciation
+      (cladogenesis) to the change in the mean trait value.}
+      \item{\code{prop_xa}}{Proportion of the observed change
+      attributed to anagenesis.}
+      \item{\code{prop_xe}}{Proportion of the observed change
+      attributed to extinction.}
+      \item{\code{prop_xc}}{Proportion of the observed change
+      attributed to speciation.}
+      \item{\code{n_a}}{Number of continuing ancestral lineages
+      between successive time slices.}
+      \item{\code{n_omega}}{Number of additional descendant
+      lineages produced by speciation.}
+      \item{\code{n_mu}}{Number of lineages that become extinct
+      between successive time slices.}
+      \item{\code{xa}}{Cumulative contribution of anagenesis to
+      the mean trait value.}
+      \item{\code{xe}}{Cumulative contribution of extinction to
+      the mean trait value.}
+      \item{\code{xc}}{Cumulative contribution of speciation to
+      the mean trait value.}
+      \item{\code{xac}}{Combined cumulative contribution of
+      anagenesis and speciation (\code{xa + xc}).}
+      \item{\code{x}}{Observed mean trait value. Reconstructed as
+      \code{xa + xe + xc}.}
+      \item{\code{x_sd}}{Standard deviation of the trait values
+      across lineages at that time slice.}
+    }
+  }
+  \item{\code{mean components}}{A numeric vector containing the
+  mean values of \code{prop_xa}, \code{prop_xe}, \code{prop_xc}
+  and \code{prop_xac} across time intervals.}
 }
-The function also produces a numeric vector "mean components" containing the mean values of prop_xa, prop_xe, prop_xc and prop_xac accross all timeslices.
+
+Proportions are returned as \code{NA} for intervals in which the
+observed mean trait change is zero, because the relative
+contributions are undefined. The initial time slice has no preceding
+interval, so interval-specific changes, proportions and lineage
+counts are also \code{NA}.
 }
 \description{
-Function that calculates the average change in a continuous trait through time for a given tree, and partitions this change into contributions from evolution and extinction.
+Decomposes changes in the mean value of a continuous trait through time
+into contributions from anagenesis, extinction and speciation
+(cladogenesis).
 }
 \details{
-This function expands on work by Quintero 2025. The calculation is as follows:
+The method expands on the approach described by Quintero (2025).
+The tree is divided into equally spaced time slices, and trait
+values are estimated at the points where the slices intersect
+branches. Intermediate trait values are obtained by linear
+interpolation between the ancestral and descendant node values,
+using \code{\link{anc_timeslice}}.
 
-1) Divide the tree into timeslices and estimate ancestral trait values:
+For each interval between successive time slices (\eqn{t_0} and
+\eqn{t_1}), lineages are classified according to their fate:
 \itemize{
-\item At each point where a timeslice intersects a branch (edge) of the tree, estimate the ancestral value of the trait. This is done using the anc_timeslice() function.
+  \item \strong{Continuing lineages:} Ancestral lineages at
+  \eqn{t_0} that have at least one descendant at \eqn{t_1}.
+  \item \strong{Additional descendant lineages:} Descendant
+  lineages at \eqn{t_1} in excess of one representative descendant
+  per continuing ancestral lineage. These represent the
+  contribution of speciation.
+  \item \strong{Extinct lineages:} Ancestral lineages at
+  \eqn{t_0} that have no descendants at \eqn{t_1}.
 }
 
-2) Compute trait change per interval. For each time interval bounded by two timeslices (t0 and t1): \cr
-\itemize{
-\item Compute the mean change in trait x.
-\item Δx = mean(x_t1) - mean(x_t2)
+Where a continuing ancestral lineage has multiple descendants,
+the mean trait value of those descendants is assigned to the
+representative continuing lineage and to each additional
+descendant lineage. This separates changes in the mean trait
+value within continuing lineages from changes associated with
+the production of additional lineages.
+
+The observed change in the mean trait value is decomposed
+sequentially into extinction, anagenesis and speciation
+contributions. The components are calculated as follows.
+
+Let \eqn{n_a} be the number of continuing ancestral lineages,
+\eqn{n_\omega} the number of additional descendant lineages,
+and \eqn{n_\mu} the number of extinct lineages. Let
+\eqn{s_a(t_0)} and \eqn{s_a(t_1)} be the sums of trait values
+for the continuing lineages at the beginning and end of the
+interval, respectively. Let \eqn{s_\omega} be the sum of the
+assigned trait values for additional descendant lineages, and
+\eqn{s_\mu} the sum of trait values for extinct lineages at
+\eqn{t_0}.
+
+The anagenetic contribution is:
+\deqn{
+\Delta x_a = \frac{s_a(t_1)-s_a(t_0)}{n_a}
 }
 
-3) Identify edge types between timeslices:
-\itemize{
-\item Anagenetic edges: Present in both t0 and t1.
-\item Cladogenetic edges: New edges appearing in t1 but not in t0. Pair each with its ancestral edge from t0.
-\item Extinct edges: Present in t0 but missing in t1. Assign these a trait value at t1 equal to the mean of existing values at t1.
+The speciation contribution is:
+\deqn{
+\Delta x_c =
+\frac{s_\omega -
+\frac{n_\omega}{n_a}s_a(t_1)}
+{n_a+n_\omega}
 }
 
-4) Calculate trait differences per edge pair: \cr
-For each edge pair, calculate:
-\itemize{
-\item d = x_t1 - x_t0
-\item Normalize these differences by dividing each d by the sum of all differences to get the proportion of total trait change attributed to each pair.
+The extinction contribution is:
+\deqn{
+\Delta x_e =
+\frac{\frac{n_\mu}{n_a}s_a(t_0)-s_\mu}
+{n_a+n_\mu}
 }
 
-5) Sum the proportional contributions of:
-\itemize{
-\item Anagenesis: prop_xa
-\item Cladogenesis: prop_xc
-\item Extinction: prop_xe
+The three components sum to the observed change in the mean
+trait value:
+\deqn{
+\Delta x = \Delta x_a + \Delta x_e + \Delta x_c
 }
 
-6) Multiply the mean trait change per interval (Δx) by each of these proportions to compute:
-\itemize{
-\item Anagenetic change per interval: Δxa = Δx * prop_xa
-\item Cladogenic change per interval: Δxc = Δx * prop_xc
-\item Extinction-related change per interval: Δxe = Δx * prop_xe
+Cumulative contributions are calculated by adding the interval
+contributions through time. The cumulative mean trait value is
+therefore reconstructed as:
+\deqn{
+x = x_a + x_e + x_c
 }
+The combined contribution of anagenesis and speciation is
+\eqn{x_{ac}=x_a+x_c}.
 
-7) Calculate proportion of x exaplained by anagenesis (xa), cladogenesis (xc), 'evolution' (anagenesis + cladogenesis - xac) and extinction (xe). \cr
-Assume that at t0, xa = x, xc = 0, xe = 0. \cr
-x = xa + xe + xc
-\itemize{
-\item xa[t1] = xa[t0] + Δxa
-\item xc[t1] = xc[t0] + Δxc
-\item xe[t1] = xe[t0] + Δxe
-\item xac[t1] = xa[t1] + xc[t1]
-}
+The proportions of the observed change attributed to each
+component are calculated by dividing the corresponding
+contribution by \eqn{\Delta x}. These proportions describe
+the relative contributions to the change in the mean for each
+interval; they are not independent estimates of variance
+explained or causal effects.
 
-8) Repeat steps 2:7 for each time interval.
-
-Interpretation:
-A sudden shift in trait x reflects a rapid change in its mean value. A positive shift indicates an abrupt increase in the mean, while a negative shift signals a decrease. If this shift aligns in direction with a change in one of the evolutionary components (anagenesis, cladogenesis, or extinction), it suggests that the component significantly contributed to the shift. \cr
-\itemize{
-\item Extinction can drive sudden changes through species sorting—by selectively removing species from one end of the trait distribution, the mean shifts accordingly.
-\item Cladogenesis can influence the mean by increasing the number of lineages at the extremes of the trait range, thereby pulling the average in that direction.
-\item Anagenesis can produce a shift through consistent, directional evolution across all lineages over a short time period.
-}
+The temporal resolution of the analysis depends on the number
+of slices. Events occurring entirely between successive slices,
+such as the origin and extinction of a short-lived lineage,
+may not be detected. Increasing the number of slices can
+improve the resolution of these events, although the estimated
+contributions may remain sensitive to slice number.
 }
 \examples{
-## Simulate a tree and data
+## Simulate a tree and trait data
 set.seed(109)
-tree <- sim_g_tree(b = 0.2, n = 10000, t = 200, ext = T, ext_t = 100, ext_s = 0.9)
-tree$edge.length <- unlist(lapply(tree$edge.length, function(x) x + runif(1, 0, 1)))
+tree <- sim_g_tree(
+    b = 0.2, n = 10000, t = 200,
+    ext = TRUE, ext_t = 100, ext_s = 0.9
+)
+tree$edge.length <- unlist(lapply(
+    tree$edge.length,
+    function(x) x + runif(1, 0, 1)
+))
 tree <- treeSlice(tree, 190, orientation = "rootwards")
-tree$edge.length <- (tree$edge.length / max(node.depth.edgelength(tree))) * 100
+tree$edge.length <- (
+    tree$edge.length / max(node.depth.edgelength(tree))
+) * 100
 tree <- keep.tip(tree, sample(1:Ntip(tree), 50))
 tree <- ladderize(tree)
-tree$edge.length <- (tree$edge.length / max(node.depth.edgelength(tree))) * 100
+tree$edge.length <- (
+    tree$edge.length / max(node.depth.edgelength(tree))
+) * 100
 x <- fastBM(tree, a = 10, mu = 0.2)
 
-## Plot phenogram and mean trait change through time
-par(mfrow = c(2, 1))
-par(mar = c(2, 4.2, 0.5, 1))
-phenogram(tree = tree, x, ftype = "off", xlab = "", ylab = "Trait_x")
-res <- sp_sorting(tree, x, anc = NULL, 100)
-par(mar = c(4.2, 4.2, 0.5, 1))
-plot_range <- na.omit((unlist(res$timeslice[, 9:13])))
-plot(0:100, 0:100, type = "n", xlim = c(0, max(res$timeslice$time)), ylim = c(min(plot_range), max(plot_range)), xlab = "Time", ylab = "Trait_x")
-lines(res$timeslice$time, res$timeslice$x, type = "l", col = "red")
-lines(res$timeslice$time, res$timeslice$xac, type = "l", col = "blue")
-lines(res$timeslice$time, res$timeslice$xe, type = "l", col = "orange")
-legend("topleft", legend = c("x", "xac", "xe"), col = c("red", "blue", "orange"), lty = 1, cex = 0.8, box.lty = 0, inset = 0.001)
-par(mfrow = c(1, 1))
+## Decompose changes in the mean trait value
+res <- sp_sorting(tree, x, slices = 100)
+
+## Plot mean trait values and cumulative contributions
+plot(
+    res$timeslice$time, res$timeslice$x,
+    type = "l", col = "red",
+    xlab = "Time", ylab = "Mean trait value"
+)
+lines(
+    res$timeslice$time, res$timeslice$xac,
+    col = "blue"
+)
+lines(
+    res$timeslice$time, res$timeslice$xe,
+    col = "orange"
+)
+legend(
+    "topleft",
+    legend = c(
+        "Observed mean", "Anagenesis + speciation",
+        "Extinction"
+    ),
+    col = c("red", "blue", "orange"),
+    lty = 1, cex = 0.8, box.lty = 0
+)
+
 }
 \references{
-Quintero, I., 2025. The diffused evolutionary dynamics of morphological novelty. Proceedings of the National Academy of Sciences, 122(18), p.e2425573122.
+Quintero, I., 2025. The diffused evolutionary dynamics of
+morphological novelty. Proceedings of the National Academy of
+Sciences, 122(18), p.e2425573122.
 }
