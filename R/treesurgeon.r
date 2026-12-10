@@ -4281,222 +4281,538 @@ anc_timeslice <- function(
 
 #' Species Sorting
 #'
-#' Function that calculates the average change in a continuous trait through time for a given tree, and partitions this change into contributions from evolution and extinction.
-#' @param tree 	an object of class 'phylo'.
-#' @param x vector of tip values for species; names(x) should be the species names.
-#' @param anc vector of internal node values. If not specified, these will be estimated using BM.
-#' @param slices integer specifying the number of timeslices to use.
-#' @return Returns a data.frame "timeslice" containing the following columns:
-#' \itemize{
-#' \item time: time since root node.
-#' \item delta_x: mean change in trait x since previous timeslice.
-#' \item delta_xa: anagenic component of delta_x.
-#' \item delta_xe: extinction component of delta_x.
-#' \item delta_xc: cladogenic component of delta_x.
-#' \item prop_xa: Proportion of total change in trait x since previous timeslice due to anagenesis.
-#' \item prop_xe: Proportion of total change in trait x since previous timeslice due to extinction.
-#' \item prop_xc: Proportion of total change in trait x since previous timeslice due to cladogenesis.
-#' \item x: Mean value of trait x.
-#' \item xa: Mean value of trait x * prop_xa.
-#' \item xe: Mean value of trait x * prop_xe.
-#' \item xc: Mean value of trait x * prop_xc.
-#' \item xac: Mean value of trait x * (prop_xc + prop_xa).
-#' \item x_sd: Standard deviation of trait x.
-#' }
-#' The function also produces a numeric vector "mean components" containing the mean values of prop_xa, prop_xe, prop_xc and prop_xac accross all timeslices.
+#' Decomposes changes in the mean value of a continuous trait through time
+#' into contributions from anagenesis, extinction and speciation
+#' (cladogenesis).
 #'
-#' @details This function expands on work by Quintero 2025. The calculation is as follows:
+#' @param tree An object of class \code{phylo}, with branch lengths
+#'   representing time.
+#' @param x A numeric vector of trait values for the terminal taxa.
+#'   Names should correspond to the tip labels in \code{tree}. If
+#'   unnamed, values are assumed to be in the same order as
+#'   \code{tree$tip.label}.
+#' @param anc Optional numeric vector of ancestral trait values for the
+#'   internal nodes of the tree. Values must be supplied in the order
+#'   of the internal node numbers. If \code{NULL}, ancestral states are
+#'   estimated under a Brownian motion model using \code{fastAnc}.
+#' @param slices Integer specifying the number of time intervals into
+#'   which the tree is divided. Increasing this value increases temporal
+#'   resolution and can improve the detection of short-lived lineages
+#'   and evolutionary events.
 #'
-#' 1) Divide the tree into timeslices and estimate ancestral trait values:
-#' \itemize{
-#' \item At each point where a timeslice intersects a branch (edge) of the tree, estimate the ancestral value of the trait. This is done using the anc_timeslice() function.
-#' }
-#'
-#' 2) Compute trait change per interval. For each time interval bounded by two timeslices (t0 and t1): \cr
-#' \itemize{
-#' \item Compute the mean change in trait x.
-#' \item Δx = mean(x_t1) - mean(x_t2)
-#' }
-#'
-#' 3) Identify edge types between timeslices:
-#' \itemize{
-#' \item Anagenetic edges: Present in both t0 and t1.
-#' \item Cladogenetic edges: New edges appearing in t1 but not in t0. Pair each with its ancestral edge from t0.
-#' \item Extinct edges: Present in t0 but missing in t1. Assign these a trait value at t1 equal to the mean of existing values at t1.
-#' }
-#'
-#' 4) Calculate trait differences per edge pair: \cr
-#' For each edge pair, calculate:
-#' \itemize{
-#' \item d = x_t1 - x_t0
-#' \item Normalize these differences by dividing each d by the sum of all differences to get the proportion of total trait change attributed to each pair.
-#' }
-#'
-#' 5) Sum the proportional contributions of:
-#' \itemize{
-#' \item Anagenesis: prop_xa
-#' \item Cladogenesis: prop_xc
-#' \item Extinction: prop_xe
-#' }
-#'
-#' 6) Multiply the mean trait change per interval (Δx) by each of these proportions to compute:
-#' \itemize{
-#' \item Anagenetic change per interval: Δxa = Δx * prop_xa
-#' \item Cladogenic change per interval: Δxc = Δx * prop_xc
-#' \item Extinction-related change per interval: Δxe = Δx * prop_xe
-#' }
-#'
-#' 7) Calculate proportion of x exaplained by anagenesis (xa), cladogenesis (xc), 'evolution' (anagenesis + cladogenesis - xac) and extinction (xe). \cr
-#' Assume that at t0, xa = x, xc = 0, xe = 0. \cr
-#' x = xa + xe + xc
-#' \itemize{
-#' \item xa[t1] = xa[t0] + Δxa
-#' \item xc[t1] = xc[t0] + Δxc
-#' \item xe[t1] = xe[t0] + Δxe
-#' \item xac[t1] = xa[t1] + xc[t1]
+#' @return A list containing two elements:
+#' \describe{
+#'   \item{\code{timeslice}}{A data frame containing the decomposition
+#'   for each time interval. Its columns are:
+#'     \describe{
+#'       \item{\code{time}}{Time since the root of the tree.}
+#'       \item{\code{delta_x}}{Observed change in the mean trait value
+#'       between successive time slices.}
+#'       \item{\code{delta_xa}}{Contribution of anagenesis to the
+#'       change in the mean trait value.}
+#'       \item{\code{delta_xe}}{Contribution of extinction to the
+#'       change in the mean trait value.}
+#'       \item{\code{delta_xc}}{Contribution of speciation
+#'       (cladogenesis) to the change in the mean trait value.}
+#'       \item{\code{prop_xa}}{Proportion of the observed change
+#'       attributed to anagenesis.}
+#'       \item{\code{prop_xe}}{Proportion of the observed change
+#'       attributed to extinction.}
+#'       \item{\code{prop_xc}}{Proportion of the observed change
+#'       attributed to speciation.}
+#'       \item{\code{n_a}}{Number of continuing ancestral lineages
+#'       between successive time slices.}
+#'       \item{\code{n_omega}}{Number of additional descendant
+#'       lineages produced by speciation.}
+#'       \item{\code{n_mu}}{Number of lineages that become extinct
+#'       between successive time slices.}
+#'       \item{\code{xa}}{Cumulative contribution of anagenesis to
+#'       the mean trait value.}
+#'       \item{\code{xe}}{Cumulative contribution of extinction to
+#'       the mean trait value.}
+#'       \item{\code{xc}}{Cumulative contribution of speciation to
+#'       the mean trait value.}
+#'       \item{\code{xac}}{Combined cumulative contribution of
+#'       anagenesis and speciation (\code{xa + xc}).}
+#'       \item{\code{x}}{Observed mean trait value. Reconstructed as
+#'       \code{xa + xe + xc}.}
+#'       \item{\code{x_sd}}{Standard deviation of the trait values
+#'       across lineages at that time slice.}
+#'     }
+#'   }
+#'   \item{\code{mean components}}{A numeric vector containing the
+#'   mean values of \code{prop_xa}, \code{prop_xe}, \code{prop_xc}
+#'   and \code{prop_xac} across time intervals.}
 #' }
 #'
-#' 8) Repeat steps 2:7 for each time interval.
+#' Proportions are returned as \code{NA} for intervals in which the
+#' observed mean trait change is zero, because the relative
+#' contributions are undefined. The initial time slice has no preceding
+#' interval, so interval-specific changes, proportions and lineage
+#' counts are also \code{NA}.
 #'
-#' Interpretation:
-#' A sudden shift in trait x reflects a rapid change in its mean value. A positive shift indicates an abrupt increase in the mean, while a negative shift signals a decrease. If this shift aligns in direction with a change in one of the evolutionary components (anagenesis, cladogenesis, or extinction), it suggests that the component significantly contributed to the shift. \cr
+#' @details
+#' The method expands on the approach described by Quintero (2025).
+#' The tree is divided into equally spaced time slices, and trait
+#' values are estimated at the points where the slices intersect
+#' branches. Intermediate trait values are obtained by linear
+#' interpolation between the ancestral and descendant node values,
+#' using \code{\link{anc_timeslice}}.
+#'
+#' For each interval between successive time slices (\eqn{t_0} and
+#' \eqn{t_1}), lineages are classified according to their fate:
 #' \itemize{
-#' \item Extinction can drive sudden changes through species sorting—by selectively removing species from one end of the trait distribution, the mean shifts accordingly.
-#' \item Cladogenesis can influence the mean by increasing the number of lineages at the extremes of the trait range, thereby pulling the average in that direction.
-#' \item Anagenesis can produce a shift through consistent, directional evolution across all lineages over a short time period.
+#'   \item \strong{Continuing lineages:} Ancestral lineages at
+#'   \eqn{t_0} that have at least one descendant at \eqn{t_1}.
+#'   \item \strong{Additional descendant lineages:} Descendant
+#'   lineages at \eqn{t_1} in excess of one representative descendant
+#'   per continuing ancestral lineage. These represent the
+#'   contribution of speciation.
+#'   \item \strong{Extinct lineages:} Ancestral lineages at
+#'   \eqn{t_0} that have no descendants at \eqn{t_1}.
 #' }
+#'
+#' Where a continuing ancestral lineage has multiple descendants,
+#' the mean trait value of those descendants is assigned to the
+#' representative continuing lineage and to each additional
+#' descendant lineage. This separates changes in the mean trait
+#' value within continuing lineages from changes associated with
+#' the production of additional lineages.
+#'
+#' The observed change in the mean trait value is decomposed
+#' sequentially into extinction, anagenesis and speciation
+#' contributions. The components are calculated as follows.
+#'
+#' Let \eqn{n_a} be the number of continuing ancestral lineages,
+#' \eqn{n_\omega} the number of additional descendant lineages,
+#' and \eqn{n_\mu} the number of extinct lineages. Let
+#' \eqn{s_a(t_0)} and \eqn{s_a(t_1)} be the sums of trait values
+#' for the continuing lineages at the beginning and end of the
+#' interval, respectively. Let \eqn{s_\omega} be the sum of the
+#' assigned trait values for additional descendant lineages, and
+#' \eqn{s_\mu} the sum of trait values for extinct lineages at
+#' \eqn{t_0}.
+#'
+#' The anagenetic contribution is:
+#' \deqn{
+#' \Delta x_a = \frac{s_a(t_1)-s_a(t_0)}{n_a}
+#' }
+#'
+#' The speciation contribution is:
+#' \deqn{
+#' \Delta x_c =
+#' \frac{s_\omega -
+#' \frac{n_\omega}{n_a}s_a(t_1)}
+#' {n_a+n_\omega}
+#' }
+#'
+#' The extinction contribution is:
+#' \deqn{
+#' \Delta x_e =
+#' \frac{\frac{n_\mu}{n_a}s_a(t_0)-s_\mu}
+#' {n_a+n_\mu}
+#' }
+#'
+#' The three components sum to the observed change in the mean
+#' trait value:
+#' \deqn{
+#' \Delta x = \Delta x_a + \Delta x_e + \Delta x_c
+#' }
+#'
+#' Cumulative contributions are calculated by adding the interval
+#' contributions through time. The cumulative mean trait value is
+#' therefore reconstructed as:
+#' \deqn{
+#' x = x_a + x_e + x_c
+#' }
+#' The combined contribution of anagenesis and speciation is
+#' \eqn{x_{ac}=x_a+x_c}.
+#'
+#' The proportions of the observed change attributed to each
+#' component are calculated by dividing the corresponding
+#' contribution by \eqn{\Delta x}. These proportions describe
+#' the relative contributions to the change in the mean for each
+#' interval; they are not independent estimates of variance
+#' explained or causal effects.
+#'
+#' The temporal resolution of the analysis depends on the number
+#' of slices. Events occurring entirely between successive slices,
+#' such as the origin and extinction of a short-lived lineage,
+#' may not be detected. Increasing the number of slices can
+#' improve the resolution of these events, although the estimated
+#' contributions may remain sensitive to slice number.
 #'
 #' @references
-#' Quintero, I., 2025. The diffused evolutionary dynamics of morphological novelty. Proceedings of the National Academy of Sciences, 122(18), p.e2425573122.
+#' Quintero, I., 2025. The diffused evolutionary dynamics of
+#' morphological novelty. Proceedings of the National Academy of
+#' Sciences, 122(18), p.e2425573122.
 #'
 #' @examples
-#' ## Simulate a tree and data
+#' ## Simulate a tree and trait data
 #' set.seed(109)
-#' tree <- sim_g_tree(b = 0.2, n = 10000, t = 200, ext = T, ext_t = 100, ext_s = 0.9)
-#' tree$edge.length <- unlist(lapply(tree$edge.length, function(x) x + runif(1, 0, 1)))
+#' tree <- sim_g_tree(
+#'     b = 0.2, n = 10000, t = 200,
+#'     ext = TRUE, ext_t = 100, ext_s = 0.9
+#' )
+#' tree$edge.length <- unlist(lapply(
+#'     tree$edge.length,
+#'     function(x) x + runif(1, 0, 1)
+#' ))
 #' tree <- treeSlice(tree, 190, orientation = "rootwards")
-#' tree$edge.length <- (tree$edge.length / max(node.depth.edgelength(tree))) * 100
+#' tree$edge.length <- (
+#'     tree$edge.length / max(node.depth.edgelength(tree))
+#' ) * 100
 #' tree <- keep.tip(tree, sample(1:Ntip(tree), 50))
 #' tree <- ladderize(tree)
-#' tree$edge.length <- (tree$edge.length / max(node.depth.edgelength(tree))) * 100
+#' tree$edge.length <- (
+#'     tree$edge.length / max(node.depth.edgelength(tree))
+#' ) * 100
 #' x <- fastBM(tree, a = 10, mu = 0.2)
 #'
-#' ## Plot phenogram and mean trait change through time
-#' par(mfrow = c(2, 1))
-#' par(mar = c(2, 4.2, 0.5, 1))
-#' phenogram(tree = tree, x, ftype = "off", xlab = "", ylab = "Trait_x")
-#' res <- sp_sorting(tree, x, anc = NULL, 100)
-#' par(mar = c(4.2, 4.2, 0.5, 1))
-#' plot_range <- na.omit((unlist(res$timeslice[, 9:13])))
-#' plot(0:100, 0:100, type = "n", xlim = c(0, max(res$timeslice$time)), ylim = c(min(plot_range), max(plot_range)), xlab = "Time", ylab = "Trait_x")
-#' lines(res$timeslice$time, res$timeslice$x, type = "l", col = "red")
-#' lines(res$timeslice$time, res$timeslice$xac, type = "l", col = "blue")
-#' lines(res$timeslice$time, res$timeslice$xe, type = "l", col = "orange")
-#' legend("topleft", legend = c("x", "xac", "xe"), col = c("red", "blue", "orange"), lty = 1, cex = 0.8, box.lty = 0, inset = 0.001)
-#' par(mfrow = c(1, 1))
+#' ## Decompose changes in the mean trait value
+#' res <- sp_sorting(tree, x, slices = 100)
+#'
+#' ## Plot mean trait values and cumulative contributions
+#' plot(
+#'     res$timeslice$time, res$timeslice$x,
+#'     type = "l", col = "red",
+#'     xlab = "Time", ylab = "Mean trait value"
+#' )
+#' lines(
+#'     res$timeslice$time, res$timeslice$xac,
+#'     col = "blue"
+#' )
+#' lines(
+#'     res$timeslice$time, res$timeslice$xe,
+#'     col = "orange"
+#' )
+#' legend(
+#'     "topleft",
+#'     legend = c(
+#'         "Observed mean", "Anagenesis + speciation",
+#'         "Extinction"
+#'     ),
+#'     col = c("red", "blue", "orange"),
+#'     lty = 1, cex = 0.8, box.lty = 0
+#' )
+#'
 #' @export
 
+
 sp_sorting <- function(tree, x, anc = NULL, slices) {
-    tslice <- anc_timeslice(tree, x, slices = slices, anc = anc)
-    root_x <- tslice[[1]]
-    desc_edges <- get_descendant_edges(tree)
-    res <- data.frame()
-    for (i in 2:(length(tslice))) {
-        # calculate mean change
-        x_t0 <- tslice[[i - 1]]
-        x_t1 <- tslice[[i]]
-        delta_x <- mean(x_t1) - mean(x_t0)
-        # calculate change due to anagenesis, cladogenesis and extinction
+    # --------------------------------------------------------
+    # 1. Validate inputs and generate timeslices
+    # --------------------------------------------------------
 
-        delta_x <- mean(x_t1) - mean(x_t0)
-        if (i == 2) {
-            n <- 1
-            edge_list <- vector("list", n)
-            edge_list[[1]] <- x_t1
-            names(edge_list) <- 0
-        } else {
-            edge_id <- as.numeric(names(x_t0))
-            n <- length(edge_id)
-            edge_list <- vector("list", n)
-            names(edge_list) <- edge_id
-            for (j in 1:n) {
-                desc_edges_all <- desc_edges[[edge_id[[j]]]]
-                edge_list[[j]] <- x_t1[which(names(x_t1) %in% desc_edges_all)]
-            }
-        }
-        extinct <- which(unlist(lapply(edge_list, function(x) length(x) == 0)))
-
-        edge_list[extinct] <- NA
-        edge_list2 <- edge_list
-        edge_list2[extinct] <- mean(na.omit(unlist(edge_list2))) # extinct taxa descendant value = mean of x_t1
-        diff <- lapply(1:n, function(x) edge_list2[[x]] - x_t0[[x]])
-        diff_sum <- sum(unlist(diff))
-        if (diff_sum != 0) { # if diff between t0 and t1 is 0, prop is inapplicable
-            prop_diff <- lapply(1:n, function(x) diff[[x]] / diff_sum)
-            score <- lapply(1:n, function(x) delta_x * prop_diff[[x]])
-            anagenic <- which(vapply(edge_list, function(x) is.numeric(x) && length(x) == 1, logical(1)))
-            cladogenic <- which(vapply(edge_list, function(x) length(x) > 1, logical(1)))
-            delta_xa <- sum(unlist(score[anagenic]))
-            delta_xe <- sum(unlist(score[extinct]))
-            delta_xc <- sum(unlist(score[cladogenic]))
-            prop_xa <- sum(unlist(prop_diff[anagenic]))
-            prop_xe <- sum(unlist(prop_diff[extinct]))
-            prop_xc <- sum(unlist(prop_diff[cladogenic]))
-        } else {
-            delta_xa <- 0
-            delta_xe <- 0
-            delta_xc <- 0
-            prop_xa <- NA
-            prop_xe <- NA
-            prop_xc <- NA
-        }
-        newrow <- data.frame(delta_x = delta_x, delta_xa = delta_xa, delta_xe = delta_xe, delta_xc = delta_xc, prop_xa = prop_xa, prop_xe = prop_xe, prop_xc = prop_xc)
-        res <- rbind(res, newrow)
+    if (!inherits(tree, "phylo")) {
+        stop("tree must be of class 'phylo'")
     }
 
-    # Calculate cumulative contributions, including the first interval
+    if (length(slices) != 1 || is.na(slices) ||
+        slices < 1 || slices != as.integer(slices)) {
+        stop("slices must be a positive integer")
+    }
+
+    if (is.null(names(x))) {
+        names(x) <- tree$tip.label
+        warning("x had no names; assuming order matches tree$tip.label")
+    }
+
+    if (!all(tree$tip.label %in% names(x))) {
+        stop("x must contain values for every tip in the tree")
+    }
+
+    x <- x[tree$tip.label]
+
+    if (any(!is.finite(x))) {
+        stop("x must contain finite trait values for every tip")
+    }
+
+    tslice <- anc_timeslice(
+        tree = tree,
+        x = x,
+        slices = slices,
+        anc = anc
+    )
+
     root_x <- as.numeric(tslice[[1]])
+
+    if (length(root_x) != 1 || !is.finite(root_x)) {
+        stop("Could not obtain a valid root trait value")
+    }
+
+    desc_edges <- get_descendant_edges(tree)
+
+    # --------------------------------------------------------
+    # 2. Calculate Quintero's decomposition for each interval
+    # --------------------------------------------------------
+
+    interval_results <- vector("list", length(tslice) - 1)
+
+    for (i in 2:length(tslice)) {
+        x_t0 <- tslice[[i - 1]]
+        x_t1 <- tslice[[i]]
+
+        if (length(x_t1) == 0) {
+            stop("No lineages present at timeslice ", i - 1)
+        }
+
+        # Observed change in the mean
+        delta_x <- mean(x_t1) - mean(x_t0)
+
+        # ----------------------------------------------------
+        # Identify descendants of each lineage at t0
+        # ----------------------------------------------------
+
+        if (i == 2) {
+            # The root is treated as a single ancestral lineage.
+            # All lineages at t1 are its descendants.
+
+            t0_values <- root_x
+            descendant_values <- list(as.numeric(x_t1))
+        } else {
+            edge_ids <- as.integer(names(x_t0))
+
+            t0_values <- as.numeric(x_t0)
+
+            descendant_values <- lapply(edge_ids, function(edge_id) {
+                descendants <- desc_edges[[edge_id]]
+
+                x_t1[
+                    names(x_t1) %in% as.character(descendants)
+                ] |> as.numeric()
+            })
+        }
+
+        # Number of descendants of each lineage
+        n_desc <- lengths(descendant_values)
+
+        # ----------------------------------------------------
+        # Classify lineages
+        # ----------------------------------------------------
+
+        # Continuing lineages: at least one descendant
+        continuing <- n_desc > 0
+
+        # Extinct lineages: no descendants
+        extinct <- n_desc == 0
+
+        # ----------------------------------------------------
+        # Calculate the anagenetic component
+        # ----------------------------------------------------
+
+        # One representative per continuing ancestral lineage.
+        # For speciating lineages, use the mean of their descendants.
+
+        a0 <- t0_values[continuing]
+
+        a1 <- vapply(
+            descendant_values[continuing],
+            mean,
+            numeric(1)
+        )
+
+        n_a <- length(a0)
+
+        if (n_a == 0) {
+            stop(
+                "No continuing ancestral lineages at interval ",
+                i - 1, " to ", i
+            )
+        }
+
+        s_a0 <- sum(a0)
+        s_a1 <- sum(a1)
+
+        delta_xa <- (s_a1 - s_a0) / n_a
+
+        # ----------------------------------------------------
+        # Calculate the speciation component
+        # ----------------------------------------------------
+
+        # Every descendant beyond the first is an additional
+        # lineage. Each is assigned the mean trait value of
+        # the descendants of its ancestral lineage.
+
+        n_omega <- sum(pmax(n_desc[continuing] - 1, 0))
+
+        s_omega <- sum(vapply(
+            descendant_values[continuing],
+            function(z) {
+                (length(z) - 1) * mean(z)
+            },
+            numeric(1)
+        ))
+
+        delta_xomega <- (
+            s_omega - (n_omega / n_a) * s_a1
+        ) / (n_a + n_omega)
+
+        # ----------------------------------------------------
+        # Calculate the extinction component
+        # ----------------------------------------------------
+
+        # Extinct lineages are represented by their trait
+        # values at t0.
+
+        mu0 <- t0_values[extinct]
+
+        n_mu <- length(mu0)
+        s_mu <- sum(mu0)
+
+        delta_xmu <- (
+            (n_mu / n_a) * s_a0 - s_mu
+        ) / (n_a + n_mu)
+
+        # ----------------------------------------------------
+        # Calculate relative contributions
+        # ----------------------------------------------------
+
+        # These are contribution / total change.
+        # They are undefined when total change is zero.
+
+        safe_prop <- function(component, total) {
+            tol <- .Machine$double.eps *
+                max(1, abs(component), abs(total))
+
+            if (abs(total) <= tol) {
+                return(NA_real_)
+            }
+
+            component / total
+        }
+
+        prop_xa <- safe_prop(delta_xa, delta_x)
+        prop_xomega <- safe_prop(delta_xomega, delta_x)
+        prop_xmu <- safe_prop(delta_xmu, delta_x)
+
+        # ----------------------------------------------------
+        # Check that components reconstruct total change
+        # ----------------------------------------------------
+
+        component_sum <- delta_xa +
+            delta_xomega +
+            delta_xmu
+
+        if (abs(component_sum - delta_x) >
+            1e-8 * max(1, abs(delta_x))) {
+            warning(
+                "Decomposition does not reconstruct total change ",
+                "in interval ", i - 1, " to ", i
+            )
+        }
+
+        # Store interval results
+        interval_results[[i - 1]] <- data.frame(
+            delta_x = delta_x,
+            delta_xa = delta_xa,
+            delta_xe = delta_xmu,
+            delta_xc = delta_xomega,
+            prop_xa = prop_xa,
+            prop_xe = prop_xmu,
+            prop_xc = prop_xomega,
+            n_a = n_a,
+            n_omega = n_omega,
+            n_mu = n_mu
+        )
+    }
+
+    # --------------------------------------------------------
+    # 3. Combine interval results
+    # --------------------------------------------------------
+
+    interval_results <- do.call(rbind, interval_results)
+
+    rownames(interval_results) <- NULL
+
+    # --------------------------------------------------------
+    # 4. Calculate cumulative contributions
+    # --------------------------------------------------------
 
     cum_xa <- c(
         root_x,
-        root_x + cumsum(res$delta_xa)
+        root_x + cumsum(interval_results$delta_xa)
     )
 
     cum_xc <- c(
         0,
-        cumsum(res$delta_xc)
+        cumsum(interval_results$delta_xc)
     )
 
     cum_xe <- c(
         0,
-        cumsum(res$delta_xe)
+        cumsum(interval_results$delta_xe)
     )
 
-    # Add an initial row representing the root
-    res <- rbind(NA, res)
+    # --------------------------------------------------------
+    # 5. Calculate observed mean and standard deviation
+    # --------------------------------------------------------
 
-    # Assign cumulative values
-    res$xa <- cum_xa
-    res$xc <- cum_xc
-    res$xe <- cum_xe
-    res$xac <- cum_xa + cum_xc
-    rownames(res) <- NULL
-    res$x <- unlist(lapply(tslice, mean))
-    x_sd <- unlist(lapply(tslice, sd))
-    x_sd[which(is.na(x_sd))] <- 0
-    c_time <- seq(from = 0, to = max(node.depth.edgelength(tree)), length.out = slices + 1)
-    res <- cbind(time = c_time, res, x_sd = x_sd)
-    prop_xa <- res$delta_xa[-1] / res$delta_x[-1]
-    prop_xe <- res$delta_xe[-1] / res$delta_x[-1]
-    prop_xc <- res$delta_xc[-1] / res$delta_x[-1]
-    prop_xac <- (res$delta_xa[-1] + res$delta_xc[-1]) / res$delta_x[-1]
-    prop_xa[is.na(prop_xa)] <- 0
-    prop_xe[is.na(prop_xe)] <- 0
-    prop_xc[is.na(prop_xc)] <- 0
-    prop_xac[is.na(prop_xac)] <- 0
-    sum_stats <- c(prop_xa = mean(prop_xa), prop_xe = mean(prop_xe), prop_xc = mean(prop_xc), prop_xac = mean(prop_xac))
-    res <- list("mean components" = sum_stats, "timeslice" = res)
-    return(res)
+    mean_x <- vapply(tslice, mean, numeric(1))
+
+    sd_x <- vapply(tslice, function(z) {
+        if (length(z) > 1) sd(z) else 0
+    }, numeric(1))
+
+    # --------------------------------------------------------
+    # 6. Assemble final output
+    # --------------------------------------------------------
+
+    res <- data.frame(
+        time = seq(
+            from = 0,
+            to = max(node.depth.edgelength(tree)),
+            length.out = slices + 1
+        ),
+        delta_x = c(NA, interval_results$delta_x),
+        delta_xa = c(NA, interval_results$delta_xa),
+        delta_xe = c(NA, interval_results$delta_xe),
+        delta_xc = c(NA, interval_results$delta_xc),
+        prop_xa = c(NA, interval_results$prop_xa),
+        prop_xe = c(NA, interval_results$prop_xe),
+        prop_xc = c(NA, interval_results$prop_xc),
+        n_a = c(NA, interval_results$n_a),
+        n_omega = c(NA, interval_results$n_omega),
+        n_mu = c(NA, interval_results$n_mu),
+        xa = cum_xa,
+        xe = cum_xe,
+        xc = cum_xc,
+        xac = cum_xa + cum_xc,
+        x = mean_x,
+        x_sd = sd_x
+    )
+
+    # --------------------------------------------------------
+    # 7. Calculate summary statistics
+    # --------------------------------------------------------
+
+    prop_xac <- (
+        interval_results$delta_xa +
+            interval_results$delta_xc
+    ) / interval_results$delta_x
+
+    mean_or_na <- function(z) {
+        if (all(is.na(z))) {
+            return(NA_real_)
+        }
+        mean(z, na.rm = TRUE)
+    }
+
+    sum_stats <- c(
+        prop_xa = mean_or_na(res$prop_xa[-1]),
+        prop_xe = mean_or_na(res$prop_xe[-1]),
+        prop_xc = mean_or_na(res$prop_xc[-1]),
+        prop_xac = mean_or_na(prop_xac)
+    )
+
+    # --------------------------------------------------------
+    # 8. Return results
+    # --------------------------------------------------------
+
+    return(list(
+        "mean components" = sum_stats,
+        "timeslice" = res
+    ))
 }
 
 
@@ -5801,323 +6117,4 @@ align_extant_tips <- function(tree, tol = 1e-7) {
         (max_depth - tip_depths[tip_ids[extant[tip_ids]]])
 
     tree
-}
-
-
-
-
-sp_sorting2 <- function(tree, x, anc = NULL, slices) {
-    # --------------------------------------------------------
-    # 1. Validate inputs and generate timeslices
-    # --------------------------------------------------------
-
-    if (!inherits(tree, "phylo")) {
-        stop("tree must be of class 'phylo'")
-    }
-
-    if (length(slices) != 1 || is.na(slices) ||
-        slices < 1 || slices != as.integer(slices)) {
-        stop("slices must be a positive integer")
-    }
-
-    if (is.null(names(x))) {
-        names(x) <- tree$tip.label
-        warning("x had no names; assuming order matches tree$tip.label")
-    }
-
-    if (!all(tree$tip.label %in% names(x))) {
-        stop("x must contain values for every tip in the tree")
-    }
-
-    x <- x[tree$tip.label]
-
-    if (any(!is.finite(x))) {
-        stop("x must contain finite trait values for every tip")
-    }
-
-    tslice <- anc_timeslice(
-        tree = tree,
-        x = x,
-        slices = slices,
-        anc = anc
-    )
-
-    root_x <- as.numeric(tslice[[1]])
-
-    if (length(root_x) != 1 || !is.finite(root_x)) {
-        stop("Could not obtain a valid root trait value")
-    }
-
-    desc_edges <- get_descendant_edges(tree)
-
-    # --------------------------------------------------------
-    # 2. Calculate Quintero's decomposition for each interval
-    # --------------------------------------------------------
-
-    interval_results <- vector("list", length(tslice) - 1)
-
-    for (i in 2:length(tslice)) {
-        x_t0 <- tslice[[i - 1]]
-        x_t1 <- tslice[[i]]
-
-        if (length(x_t1) == 0) {
-            stop("No lineages present at timeslice ", i - 1)
-        }
-
-        # Observed change in the mean
-        delta_x <- mean(x_t1) - mean(x_t0)
-
-        # ----------------------------------------------------
-        # Identify descendants of each lineage at t0
-        # ----------------------------------------------------
-
-        if (i == 2) {
-            # The root is treated as a single ancestral lineage.
-            # All lineages at t1 are its descendants.
-
-            t0_values <- root_x
-            descendant_values <- list(as.numeric(x_t1))
-        } else {
-            edge_ids <- as.integer(names(x_t0))
-
-            t0_values <- as.numeric(x_t0)
-
-            descendant_values <- lapply(edge_ids, function(edge_id) {
-                descendants <- desc_edges[[edge_id]]
-
-                x_t1[
-                    names(x_t1) %in% as.character(descendants)
-                ] |> as.numeric()
-            })
-        }
-
-        # Number of descendants of each lineage
-        n_desc <- lengths(descendant_values)
-
-        # ----------------------------------------------------
-        # Classify lineages
-        # ----------------------------------------------------
-
-        # Continuing lineages: at least one descendant
-        continuing <- n_desc > 0
-
-        # Extinct lineages: no descendants
-        extinct <- n_desc == 0
-
-        # ----------------------------------------------------
-        # Calculate the anagenetic component
-        # ----------------------------------------------------
-
-        # One representative per continuing ancestral lineage.
-        # For speciating lineages, use the mean of their descendants.
-
-        a0 <- t0_values[continuing]
-
-        a1 <- vapply(
-            descendant_values[continuing],
-            mean,
-            numeric(1)
-        )
-
-        n_a <- length(a0)
-
-        if (n_a == 0) {
-            stop(
-                "No continuing ancestral lineages at interval ",
-                i - 1, " to ", i
-            )
-        }
-
-        s_a0 <- sum(a0)
-        s_a1 <- sum(a1)
-
-        delta_xa <- (s_a1 - s_a0) / n_a
-
-        # ----------------------------------------------------
-        # Calculate the speciation component
-        # ----------------------------------------------------
-
-        # Every descendant beyond the first is an additional
-        # lineage. Each is assigned the mean trait value of
-        # the descendants of its ancestral lineage.
-
-        n_omega <- sum(pmax(n_desc[continuing] - 1, 0))
-
-        s_omega <- sum(vapply(
-            descendant_values[continuing],
-            function(z) {
-                (length(z) - 1) * mean(z)
-            },
-            numeric(1)
-        ))
-
-        delta_xomega <- (
-            s_omega - (n_omega / n_a) * s_a1
-        ) / (n_a + n_omega)
-
-        # ----------------------------------------------------
-        # Calculate the extinction component
-        # ----------------------------------------------------
-
-        # Extinct lineages are represented by their trait
-        # values at t0.
-
-        mu0 <- t0_values[extinct]
-
-        n_mu <- length(mu0)
-        s_mu <- sum(mu0)
-
-        delta_xmu <- (
-            (n_mu / n_a) * s_a0 - s_mu
-        ) / (n_a + n_mu)
-
-        # ----------------------------------------------------
-        # Calculate relative contributions
-        # ----------------------------------------------------
-
-        # These are contribution / total change.
-        # They are undefined when total change is zero.
-
-        safe_prop <- function(component, total) {
-            tol <- .Machine$double.eps *
-                max(1, abs(component), abs(total))
-
-            if (abs(total) <= tol) {
-                return(NA_real_)
-            }
-
-            component / total
-        }
-
-        prop_xa <- safe_prop(delta_xa, delta_x)
-        prop_xomega <- safe_prop(delta_xomega, delta_x)
-        prop_xmu <- safe_prop(delta_xmu, delta_x)
-
-        # ----------------------------------------------------
-        # Check that components reconstruct total change
-        # ----------------------------------------------------
-
-        component_sum <- delta_xa +
-            delta_xomega +
-            delta_xmu
-
-        if (abs(component_sum - delta_x) >
-            1e-8 * max(1, abs(delta_x))) {
-            warning(
-                "Decomposition does not reconstruct total change ",
-                "in interval ", i - 1, " to ", i
-            )
-        }
-
-        # Store interval results
-        interval_results[[i - 1]] <- data.frame(
-            delta_x = delta_x,
-            delta_xa = delta_xa,
-            delta_xe = delta_xmu,
-            delta_xc = delta_xomega,
-            prop_xa = prop_xa,
-            prop_xe = prop_xmu,
-            prop_xc = prop_xomega,
-            n_a = n_a,
-            n_omega = n_omega,
-            n_mu = n_mu
-        )
-    }
-
-    # --------------------------------------------------------
-    # 3. Combine interval results
-    # --------------------------------------------------------
-
-    interval_results <- do.call(rbind, interval_results)
-
-    rownames(interval_results) <- NULL
-
-    # --------------------------------------------------------
-    # 4. Calculate cumulative contributions
-    # --------------------------------------------------------
-
-    cum_xa <- c(
-        root_x,
-        root_x + cumsum(interval_results$delta_xa)
-    )
-
-    cum_xc <- c(
-        0,
-        cumsum(interval_results$delta_xc)
-    )
-
-    cum_xe <- c(
-        0,
-        cumsum(interval_results$delta_xe)
-    )
-
-    # --------------------------------------------------------
-    # 5. Calculate observed mean and standard deviation
-    # --------------------------------------------------------
-
-    mean_x <- vapply(tslice, mean, numeric(1))
-
-    sd_x <- vapply(tslice, function(z) {
-        if (length(z) > 1) sd(z) else 0
-    }, numeric(1))
-
-    # --------------------------------------------------------
-    # 6. Assemble final output
-    # --------------------------------------------------------
-
-    res <- data.frame(
-        time = seq(
-            from = 0,
-            to = max(node.depth.edgelength(tree)),
-            length.out = slices + 1
-        ),
-        delta_x = c(NA, interval_results$delta_x),
-        delta_xa = c(NA, interval_results$delta_xa),
-        delta_xe = c(NA, interval_results$delta_xe),
-        delta_xc = c(NA, interval_results$delta_xc),
-        prop_xa = c(NA, interval_results$prop_xa),
-        prop_xe = c(NA, interval_results$prop_xe),
-        prop_xc = c(NA, interval_results$prop_xc),
-        n_a = c(NA, interval_results$n_a),
-        n_omega = c(NA, interval_results$n_omega),
-        n_mu = c(NA, interval_results$n_mu),
-        xa = cum_xa,
-        xe = cum_xe,
-        xc = cum_xc,
-        xac = cum_xa + cum_xc,
-        x = mean_x,
-        x_sd = sd_x
-    )
-
-    # --------------------------------------------------------
-    # 7. Calculate summary statistics
-    # --------------------------------------------------------
-
-    prop_xac <- (
-        interval_results$delta_xa +
-            interval_results$delta_xc
-    ) / interval_results$delta_x
-
-    mean_or_na <- function(z) {
-        if (all(is.na(z))) {
-            return(NA_real_)
-        }
-        mean(z, na.rm = TRUE)
-    }
-
-    sum_stats <- c(
-        prop_xa = mean_or_na(res$prop_xa[-1]),
-        prop_xe = mean_or_na(res$prop_xe[-1]),
-        prop_xc = mean_or_na(res$prop_xc[-1]),
-        prop_xac = mean_or_na(prop_xac)
-    )
-
-    # --------------------------------------------------------
-    # 8. Return results
-    # --------------------------------------------------------
-
-    return(list(
-        "mean components" = sum_stats,
-        "timeslice" = res
-    ))
 }
