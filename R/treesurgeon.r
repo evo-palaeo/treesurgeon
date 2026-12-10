@@ -5683,3 +5683,67 @@ build_time_tree <- function(state, model) {
 
     tree
 }
+
+#' Align Extant Tips in a Phylogenetic Tree
+#'
+#' Identifies contemporaneous (extant) tips in a phylogenetic tree and
+#' adjusts their terminal branch lengths so that all extant tips have
+#' identical root-to-tip distances. This corrects small numerical
+#' discrepancies in terminal branch lengths that can arise during
+#' phylogenetic tree simulation or manipulation.
+#'
+#' Terminal branches belonging to extinct lineages are left unchanged,
+#' preserving their original termination times. This is particularly
+#' useful when analysing birth-death trees, where extinct lineages are
+#' expected to terminate before the present, but extant lineages should
+#' be contemporaneous.
+#'
+#' @param tree A phylogenetic tree of class `phylo`.
+#' @param tol Numerical tolerance used to identify extant tips. Tips
+#'   whose root-to-tip distances are within `tol` of the maximum
+#'   root-to-tip distance are considered extant. The tolerance is
+#'   expressed in the same units as the branch lengths.
+#'
+#' @return A modified phylogenetic tree of class `phylo`, with extant
+#'   tips aligned to the maximum root-to-tip distance. Extinct terminal
+#'   branches remain unchanged.
+#'
+#' @details
+#' Small floating-point differences in root-to-tip distances can cause
+#' contemporaneous tips to be interpreted as having different
+#' termination times. In time-sliced analyses, this can result in
+#' spurious extinction events at the final time slice.
+#'
+#' This function addresses this by extending the terminal branches of
+#' extant tips by the difference between their root-to-tip distance and
+#' the maximum root-to-tip distance. It does not extend genuinely
+#' extinct lineages or otherwise modify the topology of the tree.
+#'
+#' The choice of `tol` is important: an excessively large tolerance
+#' could cause recently extinct tips to be incorrectly identified as
+#' extant.
+#'
+#' @examples
+#' tree <- ape::pbtree(
+#'     b = 0.2, d = 0.1, n = 50,
+#'     extant.only = FALSE
+#' )
+#' tree <- align_extant_tips(tree)
+#'
+#' @export
+align_extant_tips <- function(tree, tol = 1e-7) {
+    tip_depths <- node.depth.edgelength(tree)[1:Ntip(tree)]
+    max_depth <- max(tip_depths)
+
+    extant <- (max_depth - tip_depths) < tol
+
+    tip_edges <- which(tree$edge[, 2] <= Ntip(tree))
+    tip_ids <- tree$edge[tip_edges, 2]
+    extant_edges <- tip_edges[extant[tip_ids]]
+
+    tree$edge.length[extant_edges] <-
+        tree$edge.length[extant_edges] +
+        (max_depth - tip_depths[tip_ids[extant[tip_ids]]])
+
+    tree
+}
