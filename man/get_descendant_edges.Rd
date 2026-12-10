@@ -4,7 +4,7 @@
 \alias{get_descendant_edges}
 \title{Get Descendant Edges}
 \usage{
-get_descendant_edges(tree, current = T)
+get_descendant_edges(tree, current = TRUE)
 }
 \arguments{
 \item{tree}{an object of class 'phylo'.}
