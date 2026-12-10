@@ -4160,19 +4160,43 @@ anc_timeslice <- function(
   sigma2 = 1, mu = 0, alpha = 1, theta = 0, anc = NULL
 ) {
     model <- match.arg(model)
+
     if (!inherits(tree, "phylo")) {
         stop("tree must be of class 'phylo'")
     }
+
     if (is.null(tree$edge.length)) {
         stop("tree must have edge lengths")
     }
+
+    if (!is.numeric(slices) || length(slices) != 1 ||
+        is.na(slices) || !is.finite(slices) ||
+        slices < 1 || slices != as.integer(slices)) {
+        stop("slices must be a single positive integer")
+    }
+
     if (is.null(names(x))) {
         names(x) <- tree$tip.label
         warning("x had no names; assuming order matches tree$tip.label")
     }
+
+    if (!is.numeric(x)) {
+        stop("x must be a numeric vector")
+    }
+
+    if (!all(tree$tip.label %in% names(x))) {
+        stop("x must contain values for every tip in the tree")
+    }
+
     x <- x[tree$tip.label]
+
+    if (any(!is.finite(x))) {
+        stop("x must contain only finite values")
+    }
+
     Ntip <- length(tree$tip.label)
     Nnode <- tree$Nnode
+
     if (is.null(anc)) {
         if (model == "BM") {
             anc_states <- fastAnc(tree, x)
@@ -4180,47 +4204,78 @@ anc_timeslice <- function(
             times <- node.depth.edgelength(tree)
             x_centered <- x - mu * times[seq_len(Ntip)]
             anc_states <- fastAnc(tree, x_centered)
-            anc_states <- anc_states + mu * times[(Ntip + 1):(Ntip +
-                Nnode)]
+            anc_states <- anc_states + mu *
+                times[(Ntip + 1):(Ntip + Nnode)]
         } else if (model == "OU") {
-            anc_states <- anc.ML(tree, x,
-                model = "OU", sig2 = sigma2,
-                alpha = alpha, theta = theta
+            anc_states <- anc.ML(
+                tree, x,
+                model = "OU",
+                sig2 = sigma2,
+                alpha = alpha,
+                theta = theta
             )$ace
         }
     } else {
-        if (length(anc) != Nnode) {
-            stop("anc must have length equal to number of internal nodes")
+        if (!is.numeric(anc) || length(anc) != Nnode) {
+            stop(
+                "anc must be a numeric vector with length equal ",
+                "to the number of internal nodes"
+            )
         }
+
+        if (any(!is.finite(anc))) {
+            stop("anc must contain only finite values")
+        }
+
         anc_states <- anc
     }
+
     node_values <- c(x, anc_states)
-    names(node_values) <- c(seq_len(Ntip), (Ntip + 1):(Ntip +
-        Nnode))
+    names(node_values) <- c(
+        seq_len(Ntip),
+        (Ntip + 1):(Ntip + Nnode)
+    )
+
     H <- nodeHeights(tree)
     Tmax <- max(H)
-    tslice <- tslice <- seq(0, Tmax, length.out = slices + 1)
+    tslice <- seq(0, Tmax, length.out = slices + 1)
+
     res <- vector("list", length(tslice[-1]))
+
     for (i in seq_along(tslice[-1])) {
         t <- tslice[-1][[i]]
         ii <- which(H[, 1] <= t & H[, 2] > t)
+
         frac <- (t - H[ii, 1]) / (H[ii, 2] - H[ii, 1])
+
         parent_nodes <- tree$edge[ii, 1]
         child_nodes <- tree$edge[ii, 2]
+
         slice_vals <- node_values[as.character(parent_nodes)] +
-            frac * (node_values[as.character(child_nodes)] -
-                node_values[as.character(parent_nodes)])
+            frac * (
+                node_values[as.character(child_nodes)] -
+                    node_values[as.character(parent_nodes)]
+            )
+
         names(slice_vals) <- ii
         res[[i]] <- slice_vals
     }
+
     root_node <- Ntip + 1
     root_slice <- node_values[as.character(root_node)]
+
     res <- c(list(root_slice), res)
     names(res) <- 0:(length(res) - 1)
-    t100_tips <- which(round(node.depth.edgelength(tree), 8) == round(Tmax, 8))
+
+    t100_tips <- which(
+        round(node.depth.edgelength(tree), 8) == round(Tmax, 8)
+    )
+
     t100_edges <- which(tree$edge[, 2] %in% t100_tips)
+
     res[[slices + 1]] <- x[t100_tips]
     names(res[[slices + 1]]) <- t100_edges
+
     return(res)
 }
 
@@ -5746,4 +5801,323 @@ align_extant_tips <- function(tree, tol = 1e-7) {
         (max_depth - tip_depths[tip_ids[extant[tip_ids]]])
 
     tree
+}
+
+
+
+
+sp_sorting2 <- function(tree, x, anc = NULL, slices) {
+    # --------------------------------------------------------
+    # 1. Validate inputs and generate timeslices
+    # --------------------------------------------------------
+
+    if (!inherits(tree, "phylo")) {
+        stop("tree must be of class 'phylo'")
+    }
+
+    if (length(slices) != 1 || is.na(slices) ||
+        slices < 1 || slices != as.integer(slices)) {
+        stop("slices must be a positive integer")
+    }
+
+    if (is.null(names(x))) {
+        names(x) <- tree$tip.label
+        warning("x had no names; assuming order matches tree$tip.label")
+    }
+
+    if (!all(tree$tip.label %in% names(x))) {
+        stop("x must contain values for every tip in the tree")
+    }
+
+    x <- x[tree$tip.label]
+
+    if (any(!is.finite(x))) {
+        stop("x must contain finite trait values for every tip")
+    }
+
+    tslice <- anc_timeslice(
+        tree = tree,
+        x = x,
+        slices = slices,
+        anc = anc
+    )
+
+    root_x <- as.numeric(tslice[[1]])
+
+    if (length(root_x) != 1 || !is.finite(root_x)) {
+        stop("Could not obtain a valid root trait value")
+    }
+
+    desc_edges <- get_descendant_edges(tree)
+
+    # --------------------------------------------------------
+    # 2. Calculate Quintero's decomposition for each interval
+    # --------------------------------------------------------
+
+    interval_results <- vector("list", length(tslice) - 1)
+
+    for (i in 2:length(tslice)) {
+        x_t0 <- tslice[[i - 1]]
+        x_t1 <- tslice[[i]]
+
+        if (length(x_t1) == 0) {
+            stop("No lineages present at timeslice ", i - 1)
+        }
+
+        # Observed change in the mean
+        delta_x <- mean(x_t1) - mean(x_t0)
+
+        # ----------------------------------------------------
+        # Identify descendants of each lineage at t0
+        # ----------------------------------------------------
+
+        if (i == 2) {
+            # The root is treated as a single ancestral lineage.
+            # All lineages at t1 are its descendants.
+
+            t0_values <- root_x
+            descendant_values <- list(as.numeric(x_t1))
+        } else {
+            edge_ids <- as.integer(names(x_t0))
+
+            t0_values <- as.numeric(x_t0)
+
+            descendant_values <- lapply(edge_ids, function(edge_id) {
+                descendants <- desc_edges[[edge_id]]
+
+                x_t1[
+                    names(x_t1) %in% as.character(descendants)
+                ] |> as.numeric()
+            })
+        }
+
+        # Number of descendants of each lineage
+        n_desc <- lengths(descendant_values)
+
+        # ----------------------------------------------------
+        # Classify lineages
+        # ----------------------------------------------------
+
+        # Continuing lineages: at least one descendant
+        continuing <- n_desc > 0
+
+        # Extinct lineages: no descendants
+        extinct <- n_desc == 0
+
+        # ----------------------------------------------------
+        # Calculate the anagenetic component
+        # ----------------------------------------------------
+
+        # One representative per continuing ancestral lineage.
+        # For speciating lineages, use the mean of their descendants.
+
+        a0 <- t0_values[continuing]
+
+        a1 <- vapply(
+            descendant_values[continuing],
+            mean,
+            numeric(1)
+        )
+
+        n_a <- length(a0)
+
+        if (n_a == 0) {
+            stop(
+                "No continuing ancestral lineages at interval ",
+                i - 1, " to ", i
+            )
+        }
+
+        s_a0 <- sum(a0)
+        s_a1 <- sum(a1)
+
+        delta_xa <- (s_a1 - s_a0) / n_a
+
+        # ----------------------------------------------------
+        # Calculate the speciation component
+        # ----------------------------------------------------
+
+        # Every descendant beyond the first is an additional
+        # lineage. Each is assigned the mean trait value of
+        # the descendants of its ancestral lineage.
+
+        n_omega <- sum(pmax(n_desc[continuing] - 1, 0))
+
+        s_omega <- sum(vapply(
+            descendant_values[continuing],
+            function(z) {
+                (length(z) - 1) * mean(z)
+            },
+            numeric(1)
+        ))
+
+        delta_xomega <- (
+            s_omega - (n_omega / n_a) * s_a1
+        ) / (n_a + n_omega)
+
+        # ----------------------------------------------------
+        # Calculate the extinction component
+        # ----------------------------------------------------
+
+        # Extinct lineages are represented by their trait
+        # values at t0.
+
+        mu0 <- t0_values[extinct]
+
+        n_mu <- length(mu0)
+        s_mu <- sum(mu0)
+
+        delta_xmu <- (
+            (n_mu / n_a) * s_a0 - s_mu
+        ) / (n_a + n_mu)
+
+        # ----------------------------------------------------
+        # Calculate relative contributions
+        # ----------------------------------------------------
+
+        # These are contribution / total change.
+        # They are undefined when total change is zero.
+
+        safe_prop <- function(component, total) {
+            tol <- .Machine$double.eps *
+                max(1, abs(component), abs(total))
+
+            if (abs(total) <= tol) {
+                return(NA_real_)
+            }
+
+            component / total
+        }
+
+        prop_xa <- safe_prop(delta_xa, delta_x)
+        prop_xomega <- safe_prop(delta_xomega, delta_x)
+        prop_xmu <- safe_prop(delta_xmu, delta_x)
+
+        # ----------------------------------------------------
+        # Check that components reconstruct total change
+        # ----------------------------------------------------
+
+        component_sum <- delta_xa +
+            delta_xomega +
+            delta_xmu
+
+        if (abs(component_sum - delta_x) >
+            1e-8 * max(1, abs(delta_x))) {
+            warning(
+                "Decomposition does not reconstruct total change ",
+                "in interval ", i - 1, " to ", i
+            )
+        }
+
+        # Store interval results
+        interval_results[[i - 1]] <- data.frame(
+            delta_x = delta_x,
+            delta_xa = delta_xa,
+            delta_xe = delta_xmu,
+            delta_xc = delta_xomega,
+            prop_xa = prop_xa,
+            prop_xe = prop_xmu,
+            prop_xc = prop_xomega,
+            n_a = n_a,
+            n_omega = n_omega,
+            n_mu = n_mu
+        )
+    }
+
+    # --------------------------------------------------------
+    # 3. Combine interval results
+    # --------------------------------------------------------
+
+    interval_results <- do.call(rbind, interval_results)
+
+    rownames(interval_results) <- NULL
+
+    # --------------------------------------------------------
+    # 4. Calculate cumulative contributions
+    # --------------------------------------------------------
+
+    cum_xa <- c(
+        root_x,
+        root_x + cumsum(interval_results$delta_xa)
+    )
+
+    cum_xc <- c(
+        0,
+        cumsum(interval_results$delta_xc)
+    )
+
+    cum_xe <- c(
+        0,
+        cumsum(interval_results$delta_xe)
+    )
+
+    # --------------------------------------------------------
+    # 5. Calculate observed mean and standard deviation
+    # --------------------------------------------------------
+
+    mean_x <- vapply(tslice, mean, numeric(1))
+
+    sd_x <- vapply(tslice, function(z) {
+        if (length(z) > 1) sd(z) else 0
+    }, numeric(1))
+
+    # --------------------------------------------------------
+    # 6. Assemble final output
+    # --------------------------------------------------------
+
+    res <- data.frame(
+        time = seq(
+            from = 0,
+            to = max(node.depth.edgelength(tree)),
+            length.out = slices + 1
+        ),
+        delta_x = c(NA, interval_results$delta_x),
+        delta_xa = c(NA, interval_results$delta_xa),
+        delta_xe = c(NA, interval_results$delta_xe),
+        delta_xc = c(NA, interval_results$delta_xc),
+        prop_xa = c(NA, interval_results$prop_xa),
+        prop_xe = c(NA, interval_results$prop_xe),
+        prop_xc = c(NA, interval_results$prop_xc),
+        n_a = c(NA, interval_results$n_a),
+        n_omega = c(NA, interval_results$n_omega),
+        n_mu = c(NA, interval_results$n_mu),
+        xa = cum_xa,
+        xe = cum_xe,
+        xc = cum_xc,
+        xac = cum_xa + cum_xc,
+        x = mean_x,
+        x_sd = sd_x
+    )
+
+    # --------------------------------------------------------
+    # 7. Calculate summary statistics
+    # --------------------------------------------------------
+
+    prop_xac <- (
+        interval_results$delta_xa +
+            interval_results$delta_xc
+    ) / interval_results$delta_x
+
+    mean_or_na <- function(z) {
+        if (all(is.na(z))) {
+            return(NA_real_)
+        }
+        mean(z, na.rm = TRUE)
+    }
+
+    sum_stats <- c(
+        prop_xa = mean_or_na(res$prop_xa[-1]),
+        prop_xe = mean_or_na(res$prop_xe[-1]),
+        prop_xc = mean_or_na(res$prop_xc[-1]),
+        prop_xac = mean_or_na(prop_xac)
+    )
+
+    # --------------------------------------------------------
+    # 8. Return results
+    # --------------------------------------------------------
+
+    return(list(
+        "mean components" = sum_stats,
+        "timeslice" = res
+    ))
 }
