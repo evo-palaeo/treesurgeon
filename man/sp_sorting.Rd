@@ -174,7 +174,7 @@ improve the resolution of these events, although the estimated
 contributions may remain sensitive to slice number.
 }
 \examples{
-## Simulate a tree and trait data
+## Simulate a tree and data
 set.seed(109)
 tree <- sim_g_tree(
     b = 0.2, n = 10000, t = 200,
@@ -195,33 +195,49 @@ tree$edge.length <- (
 ) * 100
 x <- fastBM(tree, a = 10, mu = 0.2)
 
-## Decompose changes in the mean trait value
-res <- sp_sorting(tree, x, slices = 100)
+## Plot phenogram and mean trait change through time
+par(mfrow = c(2, 1))
+par(mar = c(2, 4.2, 0.5, 1))
+phenogram(
+    tree = tree, x,
+    ftype = "off", xlab = "", ylab = "Trait_x"
+)
 
-## Plot mean trait values and cumulative contributions
+res <- sp_sorting(tree, x, anc = NULL, 100)
+
+par(mar = c(4.2, 4.2, 0.5, 1))
+plot_range <- range(
+    res$timeslice[, c("x", "xac", "xe")],
+    na.rm = TRUE
+)
 plot(
+    0:100, 0:100,
+    type = "n",
+    xlim = c(0, max(res$timeslice$time)),
+    ylim = plot_range,
+    xlab = "Time",
+    ylab = "Trait_x"
+)
+lines(
     res$timeslice$time, res$timeslice$x,
-    type = "l", col = "red",
-    xlab = "Time", ylab = "Mean trait value"
+    type = "l", col = "red"
 )
 lines(
     res$timeslice$time, res$timeslice$xac,
-    col = "blue"
+    type = "l", col = "blue"
 )
 lines(
     res$timeslice$time, res$timeslice$xe,
-    col = "orange"
+    type = "l", col = "orange"
 )
 legend(
     "topleft",
-    legend = c(
-        "Observed mean", "Anagenesis + speciation",
-        "Extinction"
-    ),
+    legend = c("x", "xac", "xe"),
     col = c("red", "blue", "orange"),
-    lty = 1, cex = 0.8, box.lty = 0
+    lty = 1, cex = 0.8,
+    box.lty = 0, inset = 0.001
 )
-
+par(mfrow = c(1, 1))
 }
 \references{
 Quintero, I., 2025. The diffused evolutionary dynamics of
