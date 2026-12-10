@@ -2,7 +2,7 @@
 % Please edit documentation in R/treesurgeon.r
 \name{cov_sorting}
 \alias{cov_sorting}
-\title{Calculate covariance contributions of trait change components}
+\title{Calculate relative covariance contributions of trait change components}
 \usage{
 cov_sorting(res)
 }
@@ -10,23 +10,25 @@ cov_sorting(res)
 \item{res}{An object returned by \code{sp_sorting()}.}
 }
 \value{
-A data frame containing the components and their covariance
-contributions.
+A data frame containing the components and their relative
+covariance contributions.
 }
 \description{
-Calculates the relative covariance contribution of anagenesis,
-extinction and cladogenesis to the variance in observed changes
+Calculates the relative covariance contributions of anagenesis,
+extinction and cladogenesis to variation in observed changes
 in the mean trait value.
 }
 \details{
-For each component, the covariance contribution is calculated as
-the covariance between that component and the observed change in
-mean trait value, divided by the variance in the observed change:
+For each component, the relative covariance contribution is
+calculated as the covariance between that component and the
+observed change in mean trait value, divided by the variance
+in the observed change:
 
 \deqn{C_i = \frac{\mathrm{Cov}(\Delta x_i, \Delta x)}
 {\mathrm{Var}(\Delta x)}}
 
-Contributions sum to one when the observed change is the sum of
-the component changes. Individual contributions may be negative
-or greater than one when components covary.
+Relative covariance contributions sum to one when the observed
+change is the sum of the component changes. Individual
+contributions may be negative or greater than one when
+components covary.
 }
