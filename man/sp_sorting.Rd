@@ -207,33 +207,34 @@ res <- sp_sorting(tree, x, anc = NULL, 100)
 
 par(mar = c(4.2, 4.2, 0.5, 1))
 plot_range <- range(
-    res$timeslice[, c("x", "xac", "xe")],
+    res$timeslice[, c("x", "xa", "xc", "xe")],
     na.rm = TRUE
 )
 plot(
-    0:100, 0:100,
+    res$timeslice$time, res$timeslice$x,
     type = "n",
     xlim = c(0, max(res$timeslice$time)),
     ylim = plot_range,
     xlab = "Time",
     ylab = "Trait_x"
 )
-lines(
-    res$timeslice$time, res$timeslice$x,
-    type = "l", col = "red"
+lines(res$timeslice$time, res$timeslice$x,
+    col = "red"
 )
-lines(
-    res$timeslice$time, res$timeslice$xac,
-    type = "l", col = "blue"
+lines(res$timeslice$time, res$timeslice$xa,
+    col = "blue"
 )
-lines(
-    res$timeslice$time, res$timeslice$xe,
-    type = "l", col = "orange"
+lines(res$timeslice$time, res$timeslice$xc,
+    col = "purple"
 )
+lines(res$timeslice$time, res$timeslice$xe,
+    col = "orange"
+)
+
 legend(
     "topleft",
-    legend = c("x", "xac", "xe"),
-    col = c("red", "blue", "orange"),
+    legend = c("x", "xa", "xc", "xe"),
+    col = c("red", "blue", "purple", "orange"),
     lty = 1, cex = 0.8,
     box.lty = 0, inset = 0.001
 )
