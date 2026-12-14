@@ -83,95 +83,195 @@ into contributions from anagenesis, extinction and speciation
 (cladogenesis).
 }
 \details{
-The method expands on the approach described by Quintero (2025).
-The tree is divided into equally spaced time slices, and trait
-values are estimated at the points where the slices intersect
-branches. Intermediate trait values are obtained by linear
-interpolation between the ancestral and descendant node values,
-using \code{\link{anc_timeslice}}.
+This method expands on the approach described by Quintero (2025). It
+partitions changes in the mean trait value of a clade through time into
+contributions from extinction, anagenesis and cladogenesis.
+
+The phylogenetic tree is divided into equally spaced time slices. Trait
+values at the points where slices intersect branches are obtained by
+linear interpolation between ancestral and descendant node values, using
+[anc_timeslice()].
 
 For each interval between successive time slices (\eqn{t_0} and
 \eqn{t_1}), lineages are classified according to their fate:
 \itemize{
-  \item \strong{Continuing lineages:} Ancestral lineages at
-  \eqn{t_0} that have at least one descendant at \eqn{t_1}.
-  \item \strong{Additional descendant lineages:} Descendant
-  lineages at \eqn{t_1} in excess of one representative descendant
-  per continuing ancestral lineage. These represent the
-  contribution of speciation.
-  \item \strong{Extinct lineages:} Ancestral lineages at
-  \eqn{t_0} that have no descendants at \eqn{t_1}.
+  \item \strong{Continuing lineages:} Ancestral lineages at \eqn{t_0}
+  that have at least one descendant at \eqn{t_1}.
+  \item \strong{Additional descendant lineages:} Descendant lineages at
+  \eqn{t_1} in excess of one per continuing ancestral lineage. These
+  represent the contribution of cladogenesis.
+  \item \strong{Extinct lineages:} Ancestral lineages at \eqn{t_0} that
+  have no descendants at \eqn{t_1}.
 }
 
-Where a continuing ancestral lineage has multiple descendants,
-the mean trait value of those descendants is assigned to the
-representative continuing lineage and to each additional
-descendant lineage. This separates changes in the mean trait
-value within continuing lineages from changes associated with
-the production of additional lineages.
+Where a continuing ancestral lineage has multiple descendants, the mean
+trait value of all its descendants at \eqn{t_1} is calculated and assigned
+to each descendant lineage. For example, if an ancestral lineage has
+three descendants, each is assigned the mean trait value of those three
+descendants. One descendant represents the continuing ancestral lineage,
+while the other two count as additional lineages.
 
-The observed change in the mean trait value is decomposed
-sequentially into extinction, anagenesis and speciation
-contributions. The components are calculated as follows.
+This assignment preserves the overall mean trait value at \eqn{t_1},
+while separating the change in mean trait value along continuing lineages
+from the effect of producing additional lineages. Differences in trait
+values among descendants are therefore not attributed to anagenesis
+within that interval. The cladogenetic component does not measure trait
+divergence among daughter lineages, but rather the effect of lineage
+production on the overall mean trait value.
 
-Let \eqn{n_a} be the number of continuing ancestral lineages,
-\eqn{n_\omega} the number of additional descendant lineages,
-and \eqn{n_\mu} the number of extinct lineages. Let
-\eqn{s_a(t_0)} and \eqn{s_a(t_1)} be the sums of trait values
-for the continuing lineages at the beginning and end of the
-interval, respectively. Let \eqn{s_\omega} be the sum of the
-assigned trait values for additional descendant lineages, and
-\eqn{s_\mu} the sum of trait values for extinct lineages at
-\eqn{t_0}.
+The assigned descendant-mean values are used only for the decomposition
+of the current interval. The next interval starts from the actual
+interpolated trait values at \eqn{t_1}, with the assignment recalculated
+independently for that interval. Consequently, differences among
+descendant lineages can contribute to the decomposition of subsequent
+intervals.
 
-The anagenetic contribution is:
-\deqn{
-\Delta x_a = \frac{s_a(t_1)-s_a(t_0)}{n_a}
-}
+The observed change in the mean trait value is decomposed sequentially,
+first accounting for extinction, then anagenesis, and finally
+cladogenesis. This ordering determines how the change is attributed among
+components; a different ordering would produce different individual
+contributions, although their sum would remain the observed change.
 
-The speciation contribution is:
-\deqn{
-\Delta x_c =
-\frac{s_\omega -
-\frac{n_\omega}{n_a}s_a(t_1)}
-{n_a+n_\omega}
-}
+Let \eqn{n_k} be the number of continuing ancestral lineages,
+\eqn{n_\omega} the number of additional descendant lineages, and
+\eqn{n_\mu} the number of extinct lineages. Let \eqn{s_k(t_0)} be the
+sum of trait values for continuing lineages at the beginning of the
+interval, and \eqn{s_k(t_1)} the sum of their assigned descendant-mean
+trait values at the end of the interval. Let \eqn{s_\omega} be the sum
+of assigned trait values for additional descendant lineages, and
+\eqn{s_\mu} the sum of trait values for extinct lineages at \eqn{t_0}.
 
 The extinction contribution is:
+
 \deqn{
 \Delta x_e =
-\frac{\frac{n_\mu}{n_a}s_a(t_0)-s_\mu}
-{n_a+n_\mu}
+\frac{
+  \frac{n_\mu}{n_k}s_k(t_0) - s_\mu
+}{
+  n_k + n_\mu
+}
 }
 
-The three components sum to the observed change in the mean
-trait value:
+Equivalently:
+
 \deqn{
-\Delta x = \Delta x_a + \Delta x_e + \Delta x_c
+\Delta x_e =
+\frac{n_\mu}{n_k+n_\mu}
+\left(
+  \frac{s_k(t_0)}{n_k} -
+  \frac{s_\mu}{n_\mu}
+\right)
 }
 
-Cumulative contributions are calculated by adding the interval
-contributions through time. The cumulative mean trait value is
-therefore reconstructed as:
+The anagenetic contribution is:
+
 \deqn{
-x = x_a + x_e + x_c
+\Delta x_a =
+\frac{s_k(t_1)-s_k(t_0)}{n_k}
 }
-The combined contribution of anagenesis and speciation is
-\eqn{x_{ac}=x_a+x_c}.
 
-The proportions of the observed change attributed to each
-component are calculated by dividing the corresponding
-contribution by \eqn{\Delta x}. These proportions describe
-the relative contributions to the change in the mean for each
-interval; they are not independent estimates of variance
-explained or causal effects.
+The cladogenetic contribution is:
 
-The temporal resolution of the analysis depends on the number
-of slices. Events occurring entirely between successive slices,
-such as the origin and extinction of a short-lived lineage,
-may not be detected. Increasing the number of slices can
-improve the resolution of these events, although the estimated
-contributions may remain sensitive to slice number.
+\deqn{
+\Delta x_c =
+\frac{
+  s_\omega - \frac{n_\omega}{n_k}s_k(t_1)
+}{
+  n_k + n_\omega
+}
+}
+
+Equivalently:
+
+\deqn{
+\Delta x_c =
+\frac{n_\omega}{n_k+n_\omega}
+\left(
+  \frac{s_\omega}{n_\omega} -
+  \frac{s_k(t_1)}{n_k}
+\right)
+}
+
+If \eqn{n_\mu = 0} or \eqn{n_\omega = 0}, the corresponding extinction
+or cladogenetic contribution is zero, respectively. The decomposition
+requires at least one continuing ancestral lineage
+(\eqn{n_k > 0}); the function stops if none are present.
+
+The signs of the contributions indicate the direction of their effects:
+\itemize{
+  \item \strong{Extinction:} Positive when extinct lineages have lower
+  mean trait values than continuing lineages at \eqn{t_0}, and negative
+  when they have higher values.
+  \item \strong{Anagenesis:} Positive when the mean trait value of
+  continuing lineages increases between time slices, and negative when
+  it decreases.
+  \item \strong{Cladogenesis:} Positive when additional descendant
+  lineages have higher mean assigned trait values than continuing
+  lineages at \eqn{t_1}, and negative when they have lower values.
+}
+
+The three components sum to the observed change in the mean trait value:
+
+\deqn{
+\Delta x = \Delta x_e + \Delta x_a + \Delta x_c
+}
+
+Cumulative contributions are calculated as running sums of their
+respective interval contributions. Let \eqn{m} denote the number of
+elapsed intervals from the initial time slice:
+
+\deqn{
+x_a(m) = \sum_{j=1}^{m} \Delta x_{a,j}
+}
+
+\deqn{
+x_e(m) = \sum_{j=1}^{m} \Delta x_{e,j}
+}
+
+\deqn{
+x_c(m) = \sum_{j=1}^{m} \Delta x_{c,j}
+}
+
+The reconstructed mean trait value at slice \eqn{m} is therefore:
+
+\deqn{
+x(m) = x_0 + x_a(m) + x_e(m) + x_c(m)
+}
+
+where \eqn{x_0} is the mean trait value at the initial time slice.
+By construction, \eqn{x(m)} equals the observed mean trait value at
+slice \eqn{m}. The combined contribution of anagenesis and cladogenesis
+is:
+
+\deqn{
+x_{ac}(m) = x_a(m) + x_c(m)
+}
+
+This represents the cumulative change associated with anagenesis and
+cladogenesis, excluding extinction.
+
+The proportions of the observed change attributed to each component are
+calculated separately for each interval:
+
+\deqn{
+p_a = \frac{\Delta x_a}{\Delta x}, \qquad
+p_e = \frac{\Delta x_e}{\Delta x}, \qquad
+p_c = \frac{\Delta x_c}{\Delta x}
+}
+
+These proportions describe the relative contributions to the change in
+the mean for each interval. They are not independent estimates of
+variance explained or causal effects. Proportions are undefined when the
+observed interval change is zero and may become unstable when it is close
+to zero. Individual proportions may also be negative or exceed one when
+components contribute in opposing directions.
+
+The temporal resolution of the analysis depends on the number of time
+slices. Events occurring entirely between successive slices, such as the
+origin and extinction of a short-lived lineage, may not be detected.
+Increasing the number of slices can improve the resolution of these
+events, although estimated contributions may remain sensitive to slice
+number.
 }
 \examples{
 ## Simulate a tree and data
