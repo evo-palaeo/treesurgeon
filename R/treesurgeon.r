@@ -1134,93 +1134,195 @@ amal_tip_priors <- function(tp_1, tp_2, type = "SMM") {
     return(result)
 }
 
-#' Get a contrast matrix.
+#' Get a contrast matrix
 #'
-#' Function to automatically extract a contrast matrix from a character vector, list or data.frame of standard categorical data (e.g. morphological data).
-#' @param morph a character vector, list or data.frame coded in 'standard' format (e.g. morphological data).
-#' @return A contrast matrix used by the phangorn function phyDat() to interpret standard categorical data.
-#' @details This function extracts a contrast matrix from categorical characters, coded in 'standard' format (e.g. '0', '1', '2', '-', '?', '0/1'). The contrast matrix is used by the phangorn phyDat() function in order to interpret symbols denoting character state ambiguity (e.g. polymorphism, missing data etc.). Data in phyDat format can be used to estimate phylogeny in R (e.g. phangorn::parsimony(), TreeSearch::MaximizeParsimony()).
-#' @examples
-#' ## Load data
-#' install.packages("TreeSearch")
-#' library(TreeSearch)
-#' data("inapplicable.datasets")
-#' morph <- inapplicable.datasets$Vinther2008
-#' ## get_contrast matrix
-#' cm <- get_contrast(morph)
-#' ## Convert data to phyDat format
-#' pdat <- phyDat(data = morph, type = "USER", contrast = cm)
-#' ## Run parsimony analysis
-#' trees <- MaximizeParsimony(dataset = pdat)
-#' ## Plot consensus tree and support values
-#' con_tree <- consensus(trees, p = 0.5)
-#' con_tree <- root_node(con_tree, 1)
-#' con_tree$node.label[-1] <- round(as.numeric(con_tree$node.label[-1]), 2)
-#' plot(ladderize(con_tree), cex = 0.5, no.margin = T)
-#' nodelabels(text = con_tree$node.label)
+#' Automatically extracts a contrast matrix from categorical data.
+#'
+#' @param morph A character vector, matrix, list or data.frame containing
+#' categorical data (e.g. morphological characters).
+#'
+#' @return A contrast matrix suitable for use with phangorn::phyDat().
+#'
+#' @details
+#' Supports standard categorical states (e.g. 0, 1, 2), missing data
+#' (?, -), polymorphisms (e.g. (01), 0/1) and uncertainties (e.g. {01}).
+#'
 #' @export
 
 get_contrast <- function(morph) {
-    if (is.atomic(morph) == T) {
-        morph_df <- as.data.frame(morph)
-    } else if (any(class(morph) == "list")) {
-        morph_df <- t(as.data.frame(morph))
-    } else {
-        morph_df <- morph
+    # Convert input to a matrix
+    if (is.vector(morph) && !is.list(morph)) {
+        morph <- as.data.frame(morph)
+    } else if (is.list(morph) && !is.data.frame(morph)) {
+        morph <- as.data.frame(morph)
+        morph <- t(morph)
     }
-    u.states <- unique(unlist(as.vector(morph_df)))
-    states <- list()
-    uncertain <- numeric()
-    for (i in 1:length(u.states)) {
-        state_i <- u.states[[i]]
-        if (is.na(suppressWarnings(as.numeric(state_i)))) {
-            if (state_i == "?" | state_i == "-") {
-                uncertain <- c(uncertain, i)
-            } else if (grepl("/", state_i, fixed = TRUE)) {
-                states[[i]] <- as.numeric(unlist(strsplit(state_i, "/"))) + 1
-            } else if (grepl("(", state_i, fixed = TRUE)) {
-                state_i <- gsub(
-                    "\\(", "",
-                    gsub(
-                        "\\)", "",
-                        gsub(
-                            " ", "",
-                            state_i
-                        )
-                    )
-                )
-                states[[i]] <- as.numeric(unlist(strsplit(state_i, ""))) + 1
-            } else if (grepl("{", state_i, fixed = TRUE)) {
-                state_i <- gsub(
-                    "\\{", "",
-                    gsub(
-                        "\\}", "",
-                        gsub(
-                            " ", "",
-                            state_i
-                        )
-                    )
-                )
-                states[[i]] <- as.numeric(unlist(strsplit(state_i, ""))) + 1
-            }
+
+    morph <- as.matrix(morph)
+    storage.mode(morph) <- "character"
+
+    if (length(morph) == 0 || ncol(morph) == 0) {
+        stop("Input contains no characters.")
+    }
+
+    # Extract unique symbols
+    symbols <- unique(as.vector(morph))
+    symbols <- symbols[!is.na(symbols)]
+
+    # Identify missing data
+    missing <- symbols %in% c("?", "-")
+
+    # Parse symbols into their constituent states
+    parse_states <- function(x) {
+        if (is.na(x) || x %in% c("?", "-")) {
+            return(character(0))
+        }
+
+        x <- gsub("\\s+", "", x)
+
+        # Remove polymorphism / uncertainty delimiters
+        if ((startsWith(x, "(") && endsWith(x, ")")) ||
+            (startsWith(x, "{") && endsWith(x, "}"))) {
+            x <- substring(x, 2, nchar(x) - 1)
+        }
+
+        # Split slash-separated states
+        if (grepl("/", x, fixed = TRUE)) {
+            states <- strsplit(x, "/", fixed = TRUE)[[1]]
         } else {
-            states[[i]] <- as.numeric(state_i) + 1
+            # Single-character state coding
+            states <- strsplit(x, "")[[1]]
+        }
+
+        if (any(states == "")) {
+            stop("Invalid character state: ", x)
+        }
+
+        states
+    }
+
+    parsed <- lapply(symbols, parse_states)
+
+    # Identify all observed states
+    all_states <- unique(unlist(parsed))
+    all_states <- all_states[nzchar(all_states)]
+
+    if (length(all_states) == 0) {
+        stop("No character states found; input may contain only missing data.")
+    }
+
+    # Construct contrast matrix
+    contrast <- matrix(
+        0,
+        nrow = length(symbols),
+        ncol = length(all_states),
+        dimnames = list(symbols, all_states)
+    )
+
+    for (i in seq_along(symbols)) {
+        if (missing[i]) {
+            contrast[i, ] <- 1
+        } else {
+            contrast[i, parsed[[i]]] <- 1
         }
     }
-    n_states <- max(na.omit(unlist(states)))
-    if (n_states == -Inf) {
-        contrast <- NA
-    } else {
-        for (j in uncertain) {
-            states[[j]] <- 1:n_states
+
+    return(contrast)
+}
+
+#' Get a contrast matrix
+#'
+#' Automatically extracts a contrast matrix from categorical data.
+#'
+#' @param morph A character vector, matrix, list or data.frame containing
+#' categorical data (e.g. morphological characters).
+#'
+#' @return A contrast matrix suitable for use with phangorn::phyDat().
+#'
+#' @details
+#' Supports standard categorical states (e.g. 0, 1, 2), missing data
+#' (?, -), polymorphisms (e.g. (01), 0/1) and uncertainties (e.g. {01}).
+#'
+#' @export
+
+get_contrast <- function(morph) {
+    # Convert input to a matrix
+    if (is.vector(morph) && !is.list(morph)) {
+        morph <- as.data.frame(morph)
+    } else if (is.list(morph) && !is.data.frame(morph)) {
+        morph <- as.data.frame(morph)
+        morph <- t(morph)
+    }
+
+    morph <- as.matrix(morph)
+    storage.mode(morph) <- "character"
+
+    if (length(morph) == 0 || ncol(morph) == 0) {
+        stop("Input contains no characters.")
+    }
+
+    # Extract unique symbols
+    symbols <- unique(as.vector(morph))
+    symbols <- symbols[!is.na(symbols)]
+
+    # Identify missing data
+    missing <- symbols %in% c("?", "-")
+
+    # Parse symbols into their constituent states
+    parse_states <- function(x) {
+        if (is.na(x) || x %in% c("?", "-")) {
+            return(character(0))
         }
-        contrast <- matrix(0, length(states), n_states)
-        rownames(contrast) <- u.states
-        colnames(contrast) <- 1:n_states - 1
-        for (k in 1:length(states)) {
-            contrast[k, states[[k]]] <- 1
+
+        x <- gsub("\\s+", "", x)
+
+        # Remove polymorphism / uncertainty delimiters
+        if ((startsWith(x, "(") && endsWith(x, ")")) ||
+            (startsWith(x, "{") && endsWith(x, "}"))) {
+            x <- substring(x, 2, nchar(x) - 1)
+        }
+
+        # Split slash-separated states
+        if (grepl("/", x, fixed = TRUE)) {
+            states <- strsplit(x, "/", fixed = TRUE)[[1]]
+        } else {
+            # Single-character state coding
+            states <- strsplit(x, "")[[1]]
+        }
+
+        if (any(states == "")) {
+            stop("Invalid character state: ", x)
+        }
+
+        states
+    }
+
+    parsed <- lapply(symbols, parse_states)
+
+    # Identify all observed states
+    all_states <- unique(unlist(parsed))
+    all_states <- all_states[nzchar(all_states)]
+
+    if (length(all_states) == 0) {
+        stop("No character states found; input may contain only missing data.")
+    }
+
+    # Construct contrast matrix
+    contrast <- matrix(
+        0,
+        nrow = length(symbols),
+        ncol = length(all_states),
+        dimnames = list(symbols, all_states)
+    )
+
+    for (i in seq_along(symbols)) {
+        if (missing[i]) {
+            contrast[i, ] <- 1
+        } else {
+            contrast[i, parsed[[i]]] <- 1
         }
     }
+
     return(contrast)
 }
 
