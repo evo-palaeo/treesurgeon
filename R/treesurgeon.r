@@ -1229,7 +1229,6 @@ get_contrast <- function(morph) {
 
     return(contrast)
 }
-
 #' Get a contrast matrix
 #'
 #' Automatically extracts a contrast matrix from categorical data.
@@ -1240,54 +1239,110 @@ get_contrast <- function(morph) {
 #' @return A contrast matrix suitable for use with phangorn::phyDat().
 #'
 #' @details
-#' Supports standard categorical states (e.g. 0, 1, 2), missing data
-#' (?, -), polymorphisms (e.g. (01), 0/1) and uncertainties (e.g. {01}).
+#' Supports standard categorical states, missing data, polymorphisms
+#' and uncertainties.
+#'
+#' State encoding:
+#' \itemize{
+#'   \item Single states: 0, 1, 2, 10, 21
+#'   \item Missing data: ?, -, NA, NaN
+#'   \item Polymorphisms: (01), (012), (10 21), 0/1, 10/21
+#'   \item Uncertainties: {01}, {012}, {10 21}, {10/21}
+#' }
+#'
+#' Within parentheses or braces, concatenated digits are interpreted
+#' individually. Thus (012) represents states 0, 1 and 2, whereas
+#' (10 21) represents states 10 and 21.
 #'
 #' @export
-
 get_contrast <- function(morph) {
     # Convert input to a matrix
-    if (is.vector(morph) && !is.list(morph)) {
-        morph <- as.data.frame(morph)
-    } else if (is.list(morph) && !is.data.frame(morph)) {
-        morph <- as.data.frame(morph)
-        morph <- t(morph)
+    if (is.data.frame(morph)) {
+        morph <- as.matrix(morph)
+    } else if (is.matrix(morph)) {
+        morph <- morph
+    } else if (is.list(morph)) {
+        morph <- t(as.matrix(as.data.frame(
+            morph,
+            stringsAsFactors = FALSE
+        )))
+    } else if (is.atomic(morph)) {
+        morph <- as.matrix(morph)
+    } else {
+        stop("Unsupported input type.")
     }
 
-    morph <- as.matrix(morph)
+    # Convert all values to character
     storage.mode(morph) <- "character"
 
     if (length(morph) == 0 || ncol(morph) == 0) {
         stop("Input contains no characters.")
     }
 
-    # Extract unique symbols
-    symbols <- unique(as.vector(morph))
-    symbols <- symbols[!is.na(symbols)]
+    # Standardise symbols
+    symbols <- as.vector(morph)
+
+    symbols <- vapply(symbols, function(x) {
+        if (is.na(x)) {
+            return("NA")
+        }
+
+        x <- trimws(x)
+
+        if (tolower(x) %in% c("na")) {
+            return("NA")
+        }
+
+        if (tolower(x) %in% c("nan")) {
+            return("NaN")
+        }
+
+        x
+    }, character(1))
+
+    symbols <- unique(symbols)
 
     # Identify missing data
-    missing <- symbols %in% c("?", "-")
+    is_missing <- function(x) {
+        x %in% c("?", "-", "NA", "NaN")
+    }
 
-    # Parse symbols into their constituent states
+    # Parse individual symbols into their constituent states
     parse_states <- function(x) {
-        if (is.na(x) || x %in% c("?", "-")) {
+        if (is_missing(x)) {
             return(character(0))
         }
 
-        x <- gsub("\\s+", "", x)
+        # Identify whether the symbol is enclosed in parentheses or braces
+        grouped <- (
+            (startsWith(x, "(") && endsWith(x, ")")) ||
+                (startsWith(x, "{") && endsWith(x, "}"))
+        )
 
-        # Remove polymorphism / uncertainty delimiters
-        if ((startsWith(x, "(") && endsWith(x, ")")) ||
-            (startsWith(x, "{") && endsWith(x, "}"))) {
+        if (grouped) {
             x <- substring(x, 2, nchar(x) - 1)
         }
 
-        # Split slash-separated states
-        if (grepl("/", x, fixed = TRUE)) {
-            states <- strsplit(x, "/", fixed = TRUE)[[1]]
-        } else {
-            # Single-character state coding
+        x <- trimws(x)
+
+        if (nchar(x) == 0) {
+            stop("Empty character state encountered.")
+        }
+
+        # Explicitly separated states (e.g. 10/21 or 10 21)
+        if (grepl("[/[:space:]]", x)) {
+            states <- strsplit(
+                x,
+                "[/[:space:]]+",
+                perl = TRUE
+            )[[1]]
+        } else if (grouped) {
+            # Concatenated states inside brackets are interpreted as
+            # individual single-digit states (e.g. 012 -> 0, 1, 2)
             states <- strsplit(x, "")[[1]]
+        } else {
+            # An ungrouped, unseparated symbol is a single state
+            states <- x
         }
 
         if (any(states == "")) {
@@ -1297,11 +1352,12 @@ get_contrast <- function(morph) {
         states
     }
 
+    # Parse all symbols
     parsed <- lapply(symbols, parse_states)
 
-    # Identify all observed states
+    # Extract all unique states
     all_states <- unique(unlist(parsed))
-    all_states <- all_states[nzchar(all_states)]
+    all_states <- all_states[!is.na(all_states) & nzchar(all_states)]
 
     if (length(all_states) == 0) {
         stop("No character states found; input may contain only missing data.")
@@ -1316,9 +1372,11 @@ get_contrast <- function(morph) {
     )
 
     for (i in seq_along(symbols)) {
-        if (missing[i]) {
+        if (is_missing(symbols[i])) {
+            # Missing data: all states are possible
             contrast[i, ] <- 1
         } else {
+            # Set represented states to 1
             contrast[i, parsed[[i]]] <- 1
         }
     }

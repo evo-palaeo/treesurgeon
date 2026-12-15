@@ -26,6 +26,18 @@ Automatically extracts a contrast matrix from categorical data.
 Supports standard categorical states (e.g. 0, 1, 2), missing data
 (?, -), polymorphisms (e.g. (01), 0/1) and uncertainties (e.g. {01}).
 
-Supports standard categorical states (e.g. 0, 1, 2), missing data
-(?, -), polymorphisms (e.g. (01), 0/1) and uncertainties (e.g. {01}).
+Supports standard categorical states, missing data, polymorphisms
+and uncertainties.
+
+State encoding:
+\itemize{
+  \item Single states: 0, 1, 2, 10, 21
+  \item Missing data: ?, -, NA, NaN
+  \item Polymorphisms: (01), (012), (10 21), 0/1, 10/21
+  \item Uncertainties: {01}, {012}, {10 21}, {10/21}
+}
+
+Within parentheses or braces, concatenated digits are interpreted
+individually. Thus (012) represents states 0, 1 and 2, whereas
+(10 21) represents states 10 and 21.
 }
