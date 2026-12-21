@@ -1421,55 +1421,58 @@ uniform_calib <- function(age_min,
     )
 }
 
+
 #' Generate an exponential node calibration
 #'
-#' Constructs an exponential node calibration from a hard minimum and
-#' soft maximum age.
+#' Constructs an exponential node calibration using either a hard
+#' minimum and soft maximum, or directly specified rate parameter.
 #'
 #' @param age_min Hard minimum fossil calibration.
-#' @param age_max Soft maximum fossil calibration.
+#' @param age_max Soft maximum fossil calibration. If supplied,
+#'   the rate parameter is calculated.
+#' @param rate Exponential rate parameter. If supplied, age_max is
+#'   calculated from the specified cumulative probability.
 #' @param position Cumulative probability associated with the soft
-#' maximum age (e.g. 0.95).
+#'   maximum age. Defaults to 0.95.
 #'
-#' @return An object of class `"timescale_calibration"`.
+#' @return An object of class "timescale_calibration".
 #'
-#' @examples
-#' ## Vertebrate calibration from Benton et al. (2015):
-#' ## hard minimum = 457.5 Ma, soft maximum = 636.1 Ma.
-#'
-#' par(mfrow = c(2, 1), mar = c(2.2, 2.2, 1.5, 1.5))
-#'
-#' ## Good fossil record (95% of the probability lies below the soft maximum)
-#' calib <- exp_calib(
-#'     age_min = 457.5,
-#'     age_max = 636.1,
-#'     position = 0.95
-#' )
-#' print(calib)
-#' plot(calib, xlim = c(400, 1000))
-#'
-#' ## Poor fossil record (75% of the probability lies below the soft maximum)
-#' calib <- exp_calib(
-#'     age_min = 457.5,
-#'     age_max = 636.1,
-#'     position = 0.75
-#' )
-#' plot(calib, xlim = c(400, 1000))
 #' @export
 
 exp_calib <- function(age_min,
-                      age_max,
+                      age_max = NULL,
+                      rate = NULL,
                       position = 0.95) {
-    if (position <= 0 || position >= 1) {
+    # Validate inputs
+    if (length(age_min) != 1 || !is.finite(age_min)) {
+        stop("'age_min' must be a single finite value.")
+    }
+
+    if (length(position) != 1 ||
+        !is.finite(position) ||
+        position <= 0 ||
+        position >= 1) {
         stop("'position' must lie between 0 and 1.")
     }
 
-    if (age_min >= age_max) {
-        stop("'age_min' must be less than 'age_max'.")
-    }
+    # Calculate rate from minimum and maximum ages
+    if (is.null(rate)) {
+        if (is.null(age_max) ||
+            length(age_max) != 1 ||
+            !is.finite(age_max) ||
+            age_min >= age_max) {
+            stop("A valid 'age_max' must be supplied when 'rate' is NULL.")
+        }
 
-    rate <- -log(1 - position) /
-        (age_max - age_min)
+        rate <- -log(1 - position) / (age_max - age_min)
+    } else {
+        # Calculate soft maximum from rate
+        if (length(rate) != 1 || !is.finite(rate) || rate <= 0) {
+            stop("'rate' must be positive.")
+        }
+
+        age_max <- age_min - log(1 - position) / rate
+    }
 
     structure(
         list(
@@ -1485,94 +1488,91 @@ exp_calib <- function(age_min,
 
 #' Generate a gamma node calibration
 #'
-#' Constructs a gamma node calibration from a hard minimum and
-#' soft maximum age.
+#' Constructs a gamma node calibration using either a hard minimum
+#' and soft maximum, or directly specified gamma shape and rate
+#' parameters.
 #'
 #' @param age_min Hard minimum fossil calibration.
-#' @param age_max Soft maximum fossil calibration.
+#' @param age_max Soft maximum fossil calibration. If supplied,
+#'   the rate parameter is estimated.
 #' @param shape Gamma shape parameter.
+#' @param rate Gamma rate parameter. If supplied, age_max is
+#'   calculated from the specified cumulative probability.
 #' @param position Cumulative probability associated with the soft
-#' maximum age.
+#'   maximum age. Defaults to 0.95.
 #'
-#' @return An object of class `"timescale_calibration"`.
+#' @return An object of class "timescale_calibration".
 #'
-#' @examples
-#' ## Vertebrate calibration from Benton et al. (2015):
-#' ## hard minimum = 457.5 Ma, soft maximum = 636.1 Ma.
-#'
-#' par(mfrow = c(3, 1), mar = c(2.2, 2.2, 1.5, 1.5))
-#'
-#' ## Good fossil record with most probability concentrated close to
-#' ## the hard minimum.
-#' calib <- gamma_calib(
-#'     age_min = 457.5,
-#'     age_max = 636.1,
-#'     shape = 1,
-#'     position = 0.95
-#' )
-#' plot(calib, xlim = c(400, 1000))
-#'
-#' ## Good fossil record with probability concentrated further from
-#' ## the hard minimum.
-#' calib <- gamma_calib(
-#'     age_min = 457.5,
-#'     age_max = 636.1,
-#'     shape = 3,
-#'     position = 0.95
-#' )
-#' plot(calib, xlim = c(400, 1000))
-#'
-#' ## Poor fossil record with a long tail beyond the soft maximum.
-#' calib <- gamma_calib(
-#'     age_min = 457.5,
-#'     age_max = 636.1,
-#'     shape = 3,
-#'     position = 0.75
-#' )
-#' plot(calib, xlim = c(400, 1000))
 #' @export
 
 gamma_calib <- function(age_min,
-                        age_max,
+                        age_max = NULL,
                         shape,
+                        rate = NULL,
                         position = 0.95) {
-    if (position <= 0 || position >= 1) {
+    # Validate inputs
+    if (length(age_min) != 1 || !is.finite(age_min)) {
+        stop("'age_min' must be a single finite value.")
+    }
+
+    if (length(shape) != 1 || !is.finite(shape) || shape <= 0) {
+        stop("'shape' must be positive.")
+    }
+
+    if (length(position) != 1 ||
+        !is.finite(position) ||
+        position <= 0 ||
+        position >= 1) {
         stop("'position' must lie between 0 and 1.")
     }
 
-    if (age_min >= age_max) {
-        stop("'age_min' must be less than 'age_max'.")
-    }
+    # Estimate rate from minimum and maximum ages
+    if (is.null(rate)) {
+        if (is.null(age_max) ||
+            length(age_max) != 1 ||
+            !is.finite(age_max) ||
+            age_min >= age_max) {
+            stop("A valid 'age_max' must be supplied when 'rate' is NULL.")
+        }
 
-    if (shape <= 0) {
-        stop("'shape' must be positive.")
-    }
-    target <- age_max - age_min
+        target <- age_max - age_min
 
-    objective <- function(rate) {
-        pgamma(
-            target,
+        objective <- function(rate) {
+            pgamma(target, shape = shape, rate = rate) - position
+        }
+
+        lower <- 1e-12
+
+        if (objective(lower) > 0) {
+            stop("Could not bracket the root.")
+        }
+
+        upper <- 1
+
+        while (objective(upper) < 0) {
+            upper <- upper * 2
+
+            if (!is.finite(upper)) {
+                stop("Could not bracket the root.")
+            }
+        }
+
+        rate <- uniroot(
+            objective,
+            interval = c(lower, upper)
+        )$root
+    } else {
+        # Calculate soft maximum from shape and rate
+        if (length(rate) != 1 || !is.finite(rate) || rate <= 0) {
+            stop("'rate' must be positive.")
+        }
+
+        age_max <- age_min + qgamma(
+            position,
             shape = shape,
             rate = rate
-        ) - position
+        )
     }
-
-    lower <- 1e-12
-
-    if (objective(lower) > 0) {
-        stop("Could not bracket the root.")
-    }
-
-    upper <- 1
-
-    while (objective(upper) < 0) {
-        upper <- upper * 2
-    }
-
-    rate <- uniroot(
-        objective,
-        interval = c(lower, upper)
-    )$root
 
     structure(
         list(
@@ -1586,6 +1586,7 @@ gamma_calib <- function(age_min,
         class = "timescale_calibration"
     )
 }
+
 
 # Get the mean of a calibration distribution
 # Internal helper function.
