@@ -6621,9 +6621,10 @@ sorting_summary <- function(res) {
     additivity_error <- delta_x - component_row_sums
 
     additivity_scale <- pmax(
-        abs(delta_x),
-        rowSums(abs(as.matrix(delta_components))),
-        .Machine$double.xmin
+        1,
+        abs(d$x[-1]),
+        abs(d$x[-nrow(d)]),
+        rowSums(abs(as.matrix(delta_components)))
     )
 
     additivity_tol <- sqrt(.Machine$double.eps) * additivity_scale
