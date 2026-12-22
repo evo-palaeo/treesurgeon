@@ -6402,8 +6402,8 @@ align_extant_tips <- function(tree, tol = 1e-7) {
 #' Summarise Anagenesis, Extinction and Cladogenesis
 #'
 #' Summarises the decomposition of changes in mean trait value returned by
-#' [sp_sorting()], using cumulative relative contributions, absolute
-#' cumulative contributions and relative covariance contributions.
+#' [sp_sorting()], using cumulative relative contributions, accumulated
+#' absolute contributions and relative covariance contributions.
 #'
 #' @param res An object returned by [sp_sorting()].
 #'
@@ -6414,10 +6414,12 @@ align_extant_tips <- function(tree, tol = 1e-7) {
 #'   in mean trait value.}
 #'   \item{\code{net_change}}{Cumulative change associated with each
 #'   component, expressed in the original trait units.}
-#'   \item{\code{absolute}}{A list containing the accumulated absolute
-#'   magnitude of change for each component (\code{magnitude}), and
-#'   its relative contribution to the total accumulated magnitude
-#'   (\code{relative}).}
+#'   \item{\code{absolute_magnitude}}{Accumulated absolute interval-specific
+#'   changes for each component, expressed in the original trait units.}
+#'   \item{\code{absolute_relative}}{The proportion of total accumulated
+#'   absolute change attributable to each component. Values are
+#'   non-negative and sum to one when total accumulated magnitude is
+#'   non-zero.}
 #'   \item{\code{covariance}}{Relative covariance contributions of
 #'   each component to variation in interval-specific changes in
 #'   mean trait value.}
@@ -6462,10 +6464,10 @@ align_extant_tips <- function(tree, tol = 1e-7) {
 #' They are undefined when the overall net change is zero or
 #' numerically indistinguishable from zero.
 #'
-#' \strong{Absolute cumulative contributions}
+#' \strong{Accumulated absolute contributions}
 #'
-#' Absolute cumulative contributions measure the accumulated magnitude
-#' of the interval-specific changes associated with each component,
+#' Accumulated absolute contributions measure the sum of the absolute
+#' interval-specific changes associated with each component,
 #' irrespective of direction:
 #'
 #' \deqn{
@@ -6489,9 +6491,9 @@ align_extant_tips <- function(tree, tol = 1e-7) {
 #' across individual lineages. Opposing lineage-level changes may
 #' already have cancelled within an interval.
 #'
-#' Absolute contributions can depend on the number and spacing of
-#' time slices, and should therefore be compared between analyses
-#' using consistent temporal resolutions.
+#' Accumulated absolute contributions can depend on the number and
+#' spacing of time slices, and should therefore be compared between
+#' analyses using consistent temporal resolutions.
 #'
 #' \strong{Relative covariance contributions}
 #'
@@ -6673,27 +6675,22 @@ sorting_summary <- function(res) {
     net_change <- cum_components
 
     # --------------------------------------------------------
-    # 6. Absolute cumulative contributions
+    # 6. Accumulated absolute contributions
     # --------------------------------------------------------
 
-    abs_components <- colSums(abs(as.matrix(delta_components)))
+    absolute_magnitude <- colSums(abs(as.matrix(delta_components)))
 
-    abs_total <- sum(abs_components)
+    abs_total <- sum(absolute_magnitude)
 
     abs_tol <- sqrt(.Machine$double.eps) *
         max(abs_total, .Machine$double.xmin)
 
     absolute_relative <- vapply(
-        abs_components,
+        absolute_magnitude,
         safe_prop,
         numeric(1),
         total = abs_total,
         tol = abs_tol
-    )
-
-    absolute <- list(
-        magnitude = abs_components,
-        relative = absolute_relative
     )
 
     # --------------------------------------------------------
@@ -6837,7 +6834,8 @@ sorting_summary <- function(res) {
     return(list(
         cumulative = cumulative,
         net_change = net_change,
-        absolute = absolute,
+        absolute_magnitude = absolute_magnitude,
+        absolute_relative = absolute_relative,
         covariance = covariance,
         timeslice = timeslice
     ))

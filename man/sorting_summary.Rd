@@ -17,10 +17,12 @@ A list containing:
   in mean trait value.}
   \item{\code{net_change}}{Cumulative change associated with each
   component, expressed in the original trait units.}
-  \item{\code{absolute}}{A list containing the accumulated absolute
-  magnitude of change for each component (\code{magnitude}), and
-  its relative contribution to the total accumulated magnitude
-  (\code{relative}).}
+  \item{\code{absolute_magnitude}}{Accumulated absolute interval-specific
+  changes for each component, expressed in the original trait units.}
+  \item{\code{absolute_relative}}{The proportion of total accumulated
+  absolute change attributable to each component. Values are
+  non-negative and sum to one when total accumulated magnitude is
+  non-zero.}
   \item{\code{covariance}}{Relative covariance contributions of
   each component to variation in interval-specific changes in
   mean trait value.}
@@ -30,8 +32,8 @@ A list containing:
 }
 \description{
 Summarises the decomposition of changes in mean trait value returned by
-[sp_sorting()], using cumulative relative contributions, absolute
-cumulative contributions and relative covariance contributions.
+[sp_sorting()], using cumulative relative contributions, accumulated
+absolute contributions and relative covariance contributions.
 }
 \details{
 The function provides complementary summaries of the contributions of
@@ -70,10 +72,10 @@ numerical precision, when the total net change is non-zero.
 They are undefined when the overall net change is zero or
 numerically indistinguishable from zero.
 
-\strong{Absolute cumulative contributions}
+\strong{Accumulated absolute contributions}
 
-Absolute cumulative contributions measure the accumulated magnitude
-of the interval-specific changes associated with each component,
+Accumulated absolute contributions measure the sum of the absolute
+interval-specific changes associated with each component,
 irrespective of direction:
 
 \deqn{
@@ -97,9 +99,9 @@ mean-trait decomposition, not the total amount of trait evolution
 across individual lineages. Opposing lineage-level changes may
 already have cancelled within an interval.
 
-Absolute contributions can depend on the number and spacing of
-time slices, and should therefore be compared between analyses
-using consistent temporal resolutions.
+Accumulated absolute contributions can depend on the number and
+spacing of time slices, and should therefore be compared between
+analyses using consistent temporal resolutions.
 
 \strong{Relative covariance contributions}
 
