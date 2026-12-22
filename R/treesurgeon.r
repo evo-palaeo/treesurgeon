@@ -6399,71 +6399,445 @@ align_extant_tips <- function(tree, tol = 1e-7) {
     tree
 }
 
-
-#' Calculate relative covariance contributions of trait change components
+#' Summarise Anagenesis, Extinction and Cladogenesis
 #'
-#' Calculates the relative covariance contributions of anagenesis,
-#' extinction and cladogenesis to variation in observed changes
-#' in the mean trait value.
+#' Summarises the decomposition of changes in mean trait value returned by
+#' [sp_sorting()], using cumulative relative contributions, absolute
+#' cumulative contributions and relative covariance contributions.
 #'
-#' @param res An object returned by \code{sp_sorting()}.
+#' @param res An object returned by [sp_sorting()].
 #'
-#' @return A data frame containing the components and their relative
-#' covariance contributions.
+#' @return A list containing:
+#' \describe{
+#'   \item{\code{cumulative}}{Cumulative relative contributions of
+#'   anagenesis, extinction and cladogenesis to the overall net change
+#'   in mean trait value.}
+#'   \item{\code{net_change}}{Cumulative change associated with each
+#'   component, expressed in the original trait units.}
+#'   \item{\code{absolute}}{A list containing the accumulated absolute
+#'   magnitude of change for each component (\code{magnitude}), and
+#'   its relative contribution to the total accumulated magnitude
+#'   (\code{relative}).}
+#'   \item{\code{covariance}}{Relative covariance contributions of
+#'   each component to variation in interval-specific changes in
+#'   mean trait value.}
+#'   \item{\code{timeslice}}{A data frame containing cumulative changes
+#'   and cumulative relative contributions at each time slice.}
+#' }
 #'
 #' @details
-#' For each component, the relative covariance contribution is
-#' calculated as the covariance between that component and the
-#' observed change in mean trait value, divided by the variance
-#' in the observed change:
+#' The function provides complementary summaries of the contributions of
+#' anagenesis, extinction and cladogenesis to changes in mean trait value.
+#' These measures describe different aspects of the decomposition and
+#' should not be interpreted as interchangeable estimates of evolutionary
+#' importance.
 #'
-#' \deqn{C_i = \frac{\mathrm{Cov}(\Delta x_i, \Delta x)}
-#' {\mathrm{Var}(\Delta x)}}
+#' The input must contain finite interval contributions, and time slices
+#' must be ordered from the initial (root) time slice towards the tips.
 #'
-#' Relative covariance contributions sum to one when the observed
-#' change is the sum of the component changes. Individual
-#' contributions may be negative or greater than one when
-#' components covary.
+#' \strong{Cumulative relative contributions}
+#'
+#' The cumulative relative contribution of each component is calculated
+#' as its cumulative change divided by the total net change:
+#'
+#' \deqn{
+#' P_i = \frac{\sum_{j=1}^{m}\Delta x_{i,j}}
+#' {\sum_{j=1}^{m}\Delta x_j}
+#' }
+#'
+#' where \eqn{i} denotes anagenesis, extinction or cladogenesis, and
+#' \eqn{m} is the number of intervals.
+#'
+#' These values describe the relative contribution of each process to
+#' the overall net change between the initial and final time slices.
+#' A positive value indicates that a component shifted the mean in the
+#' same direction as the overall net change, whereas a negative value
+#' indicates that it opposed the overall change. The sign of
+#' \code{net_change} indicates whether the component increased or
+#' decreased the mean trait value.
+#'
+#' Values may be negative or exceed one when components contribute in
+#' opposing directions. The contributions sum to one, subject to
+#' numerical precision, when the total net change is non-zero.
+#' They are undefined when the overall net change is zero or
+#' numerically indistinguishable from zero.
+#'
+#' \strong{Absolute cumulative contributions}
+#'
+#' Absolute cumulative contributions measure the accumulated magnitude
+#' of the interval-specific changes associated with each component,
+#' irrespective of direction:
+#'
+#' \deqn{
+#' A_i = \sum_{j=1}^{m}|\Delta x_{i,j}|
+#' }
+#'
+#' Their relative contributions are calculated as:
+#'
+#' \deqn{
+#' P_i^{abs} = \frac{A_i}{A_a + A_e + A_c}
+#' }
+#'
+#' Unlike cumulative relative contributions, this measure does not
+#' allow positive and negative interval-specific changes to cancel
+#' one another. It can therefore distinguish components that produce
+#' substantial changes in opposing directions from those producing
+#' a sustained directional trend.
+#'
+#' These values describe accumulated absolute changes in the
+#' mean-trait decomposition, not the total amount of trait evolution
+#' across individual lineages. Opposing lineage-level changes may
+#' already have cancelled within an interval.
+#'
+#' Absolute contributions can depend on the number and spacing of
+#' time slices, and should therefore be compared between analyses
+#' using consistent temporal resolutions.
+#'
+#' \strong{Relative covariance contributions}
+#'
+#' Relative covariance contributions describe the covariance between
+#' variation in each component and variation in the observed
+#' interval-specific changes in mean trait value:
+#'
+#' \deqn{
+#' R_i = \frac{\operatorname{Cov}(\Delta x_i,\Delta x)}
+#' {\operatorname{Var}(\Delta x)}
+#' }
+#'
+#' These values describe the extent to which variation in each
+#' component is associated with variation in the observed
+#' interval-specific changes. They do not measure the proportion of
+#' net evolutionary change attributable to a process, nor do they
+#' establish a causal relationship.
+#'
+#' A component can make a substantial contribution to the overall
+#' net change while having a relatively small covariance contribution
+#' if its interval-specific contributions vary little through time.
+#' Conversely, a component with a small net contribution can have a
+#' large covariance contribution if its interval-specific changes
+#' track fluctuations in the observed mean.
+#'
+#' Relative covariance contributions sum to one, subject to numerical
+#' precision, when the components sum to the observed interval changes
+#' and the variance of those changes is non-zero. Individual values
+#' can be negative or exceed one when components covary in opposing
+#' directions. The calculation requires at least two intervals and
+#' non-negligible variation in the observed interval-specific changes.
+#'
+#' Covariance contributions can also depend on the number and spacing
+#' of time slices.
+#'
+#' \strong{Cumulative time series}
+#'
+#' The \code{timeslice} data frame contains:
+#' \describe{
+#'   \item{\code{time}}{Time since the root of the tree.}
+#'   \item{\code{cumulative_change}}{Cumulative observed change in
+#'   mean trait value since the initial time slice.}
+#'   \item{\code{cumulative_xa}}{Cumulative anagenetic change.}
+#'   \item{\code{cumulative_xe}}{Cumulative extinction contribution.}
+#'   \item{\code{cumulative_xc}}{Cumulative cladogenetic contribution.}
+#'   \item{\code{relative_xa}}{Cumulative relative anagenetic
+#'   contribution.}
+#'   \item{\code{relative_xe}}{Cumulative relative extinction
+#'   contribution.}
+#'   \item{\code{relative_xc}}{Cumulative relative cladogenetic
+#'   contribution.}
+#' }
+#'
+#' The initial time slice has zero cumulative changes and undefined
+#' relative contributions. Relative contributions can become large
+#' or unstable when cumulative net change is close to zero.
+#'
+#' The three measures are descriptive summaries of the decomposition.
+#' They do not, by themselves, provide statistical tests of whether
+#' a process has a significant effect on trait evolution.
+#'
+#' @seealso [sp_sorting()], [anc_timeslice()]
 #'
 #' @export
-cov_sorting <- function(res) {
-    if (!is.list(res) || is.null(res$timeslice)) {
-        stop("res must be an object returned by sp_sorting()")
+
+sorting_summary <- function(res) {
+    # --------------------------------------------------------
+    # 1. Validate input
+    # --------------------------------------------------------
+
+    if (!is.list(res) || is.null(res$timeslice) ||
+        !is.data.frame(res$timeslice)) {
+        stop("res must contain a timeslice data frame from sp_sorting()")
+    }
+
+    required <- c(
+        "time", "delta_x", "delta_xa", "delta_xe", "delta_xc",
+        "xa", "xe", "xc", "x"
+    )
+
+    if (!all(required %in% names(res$timeslice))) {
+        stop("res$timeslice is missing required columns")
     }
 
     d <- res$timeslice
 
-    required <- c(
-        "delta_xa", "delta_xe", "delta_xc", "delta_x"
+    if (nrow(d) < 2) {
+        stop("At least one interval is required")
+    }
+
+    if (any(!is.finite(d$time)) || any(diff(d$time) <= 0)) {
+        stop("Time slices must be finite and strictly increasing")
+    }
+
+    # Remove initial slice, which has no interval contributions
+    intervals <- d[-1, , drop = FALSE]
+
+    components <- c(
+        anagenesis = "delta_xa",
+        extinction = "delta_xe",
+        cladogenesis = "delta_xc"
     )
 
-    if (!all(required %in% names(d))) {
-        stop("res$timeslice is missing required columns")
+    delta_x <- intervals$delta_x
+
+    delta_components <- intervals[
+        , unname(components),
+        drop = FALSE
+    ]
+
+    # Standardise component names
+    names(delta_components) <- names(components)
+
+    if (!is.numeric(delta_x) ||
+        any(!is.finite(delta_x)) ||
+        !all(vapply(delta_components, is.numeric, logical(1))) ||
+        any(!is.finite(as.matrix(delta_components)))) {
+        stop("Interval contributions must contain finite numeric values")
     }
 
-    delta <- d[, c("delta_xa", "delta_xe", "delta_xc")]
-    delta_x <- d$delta_x
+    # --------------------------------------------------------
+    # 2. Check additivity
+    # --------------------------------------------------------
 
-    # Remove rows containing missing values
-    ok <- complete.cases(delta, delta_x)
-    delta <- delta[ok, , drop = FALSE]
-    delta_x <- delta_x[ok]
+    component_row_sums <- rowSums(as.matrix(delta_components))
 
-    if (length(delta_x) < 2) {
-        stop("At least two complete intervals are required")
-    }
+    additivity_error <- delta_x - component_row_sums
 
-    if (var(delta_x) == 0) {
-        stop("Observed trait changes have zero variance")
-    }
-
-    # Calculate covariance contributions
-    cov_contrib <- sapply(delta, function(v) {
-        cov(v, delta_x) / var(delta_x)
-    })
-
-    data.frame(
-        component = names(cov_contrib),
-        relative_contribution = as.numeric(cov_contrib)
+    additivity_scale <- pmax(
+        abs(delta_x),
+        rowSums(abs(as.matrix(delta_components))),
+        .Machine$double.xmin
     )
+
+    additivity_tol <- sqrt(.Machine$double.eps) * additivity_scale
+
+    if (any(abs(additivity_error) > additivity_tol)) {
+        stop("Components do not sum to delta_x in every interval")
+    }
+
+    # --------------------------------------------------------
+    # 3. Helper for safe division
+    # --------------------------------------------------------
+
+    safe_prop <- function(component, total, tol) {
+        if (abs(total) <= tol) {
+            return(NA_real_)
+        }
+
+        component / total
+    }
+
+    # --------------------------------------------------------
+    # 4. Cumulative relative contributions
+    # --------------------------------------------------------
+
+    cum_x <- cumsum(delta_x)
+
+    cum_components <- colSums(delta_components)
+
+    cumulative_scale <- sum(abs(as.matrix(delta_components)))
+
+    cumulative_tol <- sqrt(.Machine$double.eps) *
+        max(cumulative_scale, .Machine$double.xmin)
+
+    cumulative <- vapply(
+        cum_components,
+        safe_prop,
+        numeric(1),
+        total = tail(cum_x, 1),
+        tol = cumulative_tol
+    )
+
+    # --------------------------------------------------------
+    # 5. Net change in trait units
+    # --------------------------------------------------------
+
+    net_change <- cum_components
+
+    # --------------------------------------------------------
+    # 6. Absolute cumulative contributions
+    # --------------------------------------------------------
+
+    abs_components <- colSums(abs(as.matrix(delta_components)))
+
+    abs_total <- sum(abs_components)
+
+    abs_tol <- sqrt(.Machine$double.eps) *
+        max(abs_total, .Machine$double.xmin)
+
+    absolute_relative <- vapply(
+        abs_components,
+        safe_prop,
+        numeric(1),
+        total = abs_total,
+        tol = abs_tol
+    )
+
+    absolute <- list(
+        magnitude = abs_components,
+        relative = absolute_relative
+    )
+
+    # --------------------------------------------------------
+    # 7. Relative covariance contributions
+    # --------------------------------------------------------
+
+    covariance <- setNames(
+        rep(NA_real_, length(components)),
+        names(components)
+    )
+
+    delta_scale <- max(
+        abs(delta_x),
+        .Machine$double.xmin
+    )
+
+    covariance_tol <- sqrt(.Machine$double.eps) * delta_scale
+
+    if (length(delta_x) >= 2 &&
+        sd(delta_x) > covariance_tol) {
+        covariance <- vapply(
+            delta_components,
+            function(z) {
+                cov(z, delta_x) / var(delta_x)
+            },
+            numeric(1)
+        )
+
+        names(covariance) <- names(components)
+    }
+
+    # --------------------------------------------------------
+    # 8. Cumulative time series
+    # --------------------------------------------------------
+
+    cumulative_change <- c(0, cum_x)
+
+    cumulative_xa <- c(0, cumsum(delta_components$anagenesis))
+    cumulative_xe <- c(0, cumsum(delta_components$extinction))
+    cumulative_xc <- c(0, cumsum(delta_components$cladogenesis))
+
+    timeslice <- data.frame(
+        time = d$time,
+        cumulative_change = cumulative_change,
+        cumulative_xa = cumulative_xa,
+        cumulative_xe = cumulative_xe,
+        cumulative_xc = cumulative_xc
+    )
+
+    # Calculate a separate tolerance for each cumulative time slice
+    cumulative_slice_scale <- (
+        abs(cumulative_xa) +
+            abs(cumulative_xe) +
+            abs(cumulative_xc)
+    )
+
+    cumulative_slice_tol <- sqrt(.Machine$double.eps) *
+        pmax(cumulative_slice_scale, .Machine$double.xmin)
+
+    timeslice$relative_xa <- mapply(
+        safe_prop,
+        cumulative_xa,
+        cumulative_change,
+        cumulative_slice_tol
+    )
+
+    timeslice$relative_xe <- mapply(
+        safe_prop,
+        cumulative_xe,
+        cumulative_change,
+        cumulative_slice_tol
+    )
+
+    timeslice$relative_xc <- mapply(
+        safe_prop,
+        cumulative_xc,
+        cumulative_change,
+        cumulative_slice_tol
+    )
+
+    # --------------------------------------------------------
+    # 9. Cross-check against sp_sorting() cumulative output
+    # --------------------------------------------------------
+
+    reconstructed_mean <- d$x[1] + cumulative_change
+
+    # Check cumulative component changes against sp_sorting()
+    expected_xa <- d$xa - d$xa[1]
+    expected_xe <- d$xe - d$xe[1]
+    expected_xc <- d$xc - d$xc[1]
+
+    expected_components <- cbind(
+        anagenesis = expected_xa,
+        extinction = expected_xe,
+        cladogenesis = expected_xc
+    )
+
+    calculated_components <- cbind(
+        anagenesis = cumulative_xa,
+        extinction = cumulative_xe,
+        cladogenesis = cumulative_xc
+    )
+
+    component_check_scale <- pmax(
+        rowSums(abs(expected_components)),
+        rowSums(abs(calculated_components)),
+        .Machine$double.xmin
+    )
+
+    component_check_tol <- sqrt(.Machine$double.eps) *
+        component_check_scale
+
+    if (any(
+        abs(expected_components - calculated_components) >
+            component_check_tol
+    )) {
+        stop("Cumulative components do not match sp_sorting() output")
+    }
+
+    # Check reconstructed mean against observed mean
+    mean_check_scale <- pmax(
+        abs(d$x),
+        abs(reconstructed_mean),
+        cumulative_slice_scale,
+        .Machine$double.xmin
+    )
+
+    mean_check_tol <- sqrt(.Machine$double.eps) * mean_check_scale
+
+    if (any(
+        !is.finite(d$x) |
+            abs(reconstructed_mean - d$x) > mean_check_tol
+    )) {
+        stop("Cumulative components do not reconstruct the observed mean")
+    }
+
+    # --------------------------------------------------------
+    # 10. Return results
+    # --------------------------------------------------------
+
+    return(list(
+        cumulative = cumulative,
+        net_change = net_change,
+        absolute = absolute,
+        covariance = covariance,
+        timeslice = timeslice
+    ))
 }
